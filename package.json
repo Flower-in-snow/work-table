@@ -1,0 +1,19 @@
+{
+  "name": "workingtable-monorepo",
+  "private": true,
+  "workspaces": [
+    "shared",
+    "desktop",
+    "extension"
+  ],
+  "scripts": {
+    "build:shared": "npm --workspace=@workingtable/shared run build",
+    "build:desktop": "npm --workspace=@workingtable/desktop run build",
+    "build:extension": "npm --workspace=@workingtable/extension run build",
+    "build": "npm run build:shared && npm run build:desktop && npm run build:extension",
+    "dev:desktop": "npm --workspace=@workingtable/desktop run dev",
+    "start:desktop": "npm run build:shared && npm run build:desktop && npm --workspace=@workingtable/desktop run start",
+    "typecheck": "npm --workspace=@workingtable/shared run typecheck && npm --workspace=@workingtable/desktop run typecheck && npm --workspace=@workingtable/extension run typecheck",
+    "test": "npm --workspace=@workingtable/desktop run test && npm --workspace=@workingtable/extension run test"
+  }
+}
