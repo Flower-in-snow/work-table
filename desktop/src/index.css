@@ -445,6 +445,11 @@ body {
   background-color: var(--border-strong);
 }
 
+.wt-titlebar-drag {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -21,6 +21,7 @@ import { BilibiliPage } from './pages/BilibiliPage.js';
 import { SyncSettingsPage } from './pages/SyncSettingsPage.js';
 import { AnimatePresence, motion } from 'motion/react';
 import { Atmosphere } from './components/Atmosphere.js';
+import { LogoMark } from './components/Illustrations.js';
 import { pageVariants } from './components/Motion.js';
 
 const FALLBACK_SETTINGS: SyncSettings = {
@@ -492,8 +493,20 @@ export const App: React.FC = () => {
     await refreshCourses();
   };
 
+  const isElectron = typeof window !== 'undefined' && Boolean(window.workingTable);
+
   return (
-    <div className="h-screen overflow-hidden flex bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <div className="h-screen overflow-hidden flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      {isElectron && (
+        <header className="wt-titlebar-drag shrink-0 h-8 px-3 flex items-center gap-2 bg-[var(--bg-sidebar)] border-b border-[var(--border-subtle)] select-none transition-colors duration-500">
+          <LogoMark size={16} className="shrink-0" />
+          <span className="text-[11px] font-medium text-[var(--text-muted)] tracking-wide">
+            WorkingTable 工作面板
+          </span>
+        </header>
+      )}
+
+      <div className="flex-1 min-h-0 overflow-hidden flex">
       <Sidebar
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -571,6 +584,7 @@ export const App: React.FC = () => {
         </motion.div>
         </AnimatePresence>
       </main>
+      </div>
     </div>
   );
 };

@@ -6,6 +6,7 @@ import {
   dialog,
   globalShortcut,
   ipcMain,
+  nativeTheme,
   shell,
 } from 'electron';
 import type {
@@ -15,6 +16,7 @@ import type {
   SyncLogEntry,
   SyncServerState,
   SyncSettings,
+  ThemeMode,
   UpdateTaskInput,
 } from '@workingtable/shared';
 import { fetchBilibiliCoursePreview } from './bilibili/parser.js';
@@ -46,7 +48,39 @@ function toggleWindowVisibility(): void {
   }
 }
 
-function createMainWindow(): BrowserWindow {
+const WINDOW_CHROME: Record<
+  ThemeMode,
+  { bg: string; overlayColor: string; symbolColor: string }
+> = {
+  light: {
+    bg: '#f5f0e8',
+    overlayColor: '#efe8dc',
+    symbolColor: '#5e564b',
+  },
+  dark: {
+    bg: '#262624',
+    overlayColor: '#1f1e1d',
+    symbolColor: '#c9c2b6',
+  },
+};
+
+function applyWindowTheme(win: BrowserWindow | null, theme: ThemeMode): void {
+  const palette = WINDOW_CHROME[theme];
+  nativeTheme.themeSource = theme;
+  if (!win || win.isDestroyed()) return;
+  win.setBackgroundColor(palette.bg);
+  if (process.platform === 'win32' || process.platform === 'linux') {
+    win.setTitleBarOverlay({
+      color: palette.overlayColor,
+      symbolColor: palette.symbolColor,
+      height: 31,
+    });
+  }
+}
+
+function createMainWindow(theme: ThemeMode = 'light'): BrowserWindow {
+  const palette = WINDOW_CHROME[theme];
+  nativeTheme.themeSource = theme;
   const iconCandidates = [
     path.resolve(__dirname, '../assets/app-icon.ico'),
     path.resolve(__dirname, '../assets/app-icon.png'),
@@ -58,9 +92,20 @@ function createMainWindow(): BrowserWindow {
     height: 780,
     minWidth: 960,
     minHeight: 640,
-    title: 'WorkingTable',
+    title: 'WorkingTable 工作面板',
     icon: iconPath,
+    backgroundColor: palette.bg,
     autoHideMenuBar: true,
+    titleBarStyle: 'hidden',
+    ...(process.platform === 'win32' || process.platform === 'linux'
+      ? {
+          titleBarOverlay: {
+            color: palette.overlayColor,
+            symbolColor: palette.symbolColor,
+            height: 31,
+          },
+        }
+      : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -112,6 +157,9 @@ function registerIpcHandlers(): void {
     const updated = db.updateSettings(partial);
     if (partial.globalShortcut !== undefined) {
       registerShortcut(updated.globalShortcut);
+    }
+    if (partial.theme !== undefined) {
+      applyWindowTheme(mainWindow, updated.theme);
     }
     return updated;
   });
@@ -290,7 +338,7 @@ if (!gotSingleInstanceLock) {
     }
 
     registerIpcHandlers();
-    mainWindow = createMainWindow();
+    mainWindow = createMainWindow(settings.theme);
     registerShortcut(settings.globalShortcut);
 
     trayController = createAppTray({
@@ -327,7 +375,7 @@ if (!gotSingleInstanceLock) {
 
   app.on('activate', () => {
     if (!mainWindow) {
-      mainWindow = createMainWindow();
+      mainWindow = createMainWindow(db?.getSettings().theme ?? 'light');
     } else {
       showAndFocusWindow();
     }
