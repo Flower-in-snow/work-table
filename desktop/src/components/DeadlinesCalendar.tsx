@@ -12,6 +12,12 @@ interface DeadlinesCalendarProps {
 
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
 
+const MONTH_SLIDE_VARIANTS = {
+  initial: (dir: number) => ({ opacity: 0, x: dir * 36 }),
+  animate: { opacity: 1, x: 0 },
+  exit: (dir: number) => ({ opacity: 0, x: dir * -36 }),
+};
+
 const CHIP_STYLES: Record<TaskUrgency, string> = {
   overdue: 'bg-brick-100 text-brick-800 dark:bg-brick-500/20 dark:text-brick-200',
   urgent: 'bg-brick-100 text-brick-800 dark:bg-brick-500/20 dark:text-brick-200',
@@ -135,9 +141,10 @@ export const DeadlinesCalendar: React.FC<DeadlinesCalendarProps> = ({
           <motion.div
             key={`${year}-${month}`}
             custom={direction}
-            initial={{ opacity: 0, x: direction * 36 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: direction * -36 }}
+            variants={MONTH_SLIDE_VARIANTS}
+            initial="initial"
+            animate="animate"
+            exit="exit"
             transition={{ duration: 0.4, ease: EASE_GENTLE }}
             className="grid grid-cols-7 gap-1.5"
           >

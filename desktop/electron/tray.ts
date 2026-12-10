@@ -5,7 +5,7 @@ import type { SyncServerState } from '@workingtable/shared';
 import type { LocalSyncServer } from './sync/syncServer.js';
 
 const FALLBACK_PNG_DATA_URL =
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAWUlEQVR42mNgoDZgZGBg+M9ABWDCIw8X/w+iGSk1hJEaBrA0MDD8x6uGYQADwyi4GgYGBvz8f7jUYGIQ4x+G4Q8M/xlo4A+oYQADwyi4GgYGBgwMDAAD/xJ5R9V4yAAAAABJRU5ErkJggg==';
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAABv0lEQVR4nKWTSyhscRzHv+eecZ25dBnKne7lksLOY0VJ2CjJY0fEksUsiIXHQliQnY2FLaVIMcnCo4wSSfLYoTxK8uiMOYRhzszx/R8sRBi+9T3n+3/8Puf3P/WXQO22VOQFDKOesYz+SB7aJclyZ3L38Ia001aZbvj965wMWoRkSNvN5aI4nf6UwtOycHe0D596yhGcAmAwfEoh0X8Q52hH4M6Lg94mzsDzAvDTHgslPokJuD85gvdwlwnmnBSqwJZdACUuEersOLTlOa7wGM+Af7WtCCXg9qnIyiL9+grmX5ZlqDPjiCmpgs99jsu1xdeAxPZ+HA/2wXvwCBCyVzpg6DpORwfwv7EHlvDfOBkZgL28DntdDu74AGDLLeITuFiYMte11QVcrS8hlt0GBdBWXbDlFEKdHoOSkIS/NQ3BAUQHz3oXcOYcgu5R8UOxQtfcCEtJ4wpwvb0JS0QUAt5bWCKjEVNa/TZASGzy0yGRURyB+Qay8gs+j5tvqwkXegWIyMznl7bMDoTERlt+MROPMD9pgoVEB2EpqdBW5jmCJgATDKX0V+T8/mXiG0+QDgB54Gno96TRLhZ3iOv8AD1k29jI9nd6AAAAAElFTkSuQmCC';
 
 function loadTrayIcon() {
   const candidates = [

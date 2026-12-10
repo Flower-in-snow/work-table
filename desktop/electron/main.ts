@@ -47,14 +47,19 @@ function toggleWindowVisibility(): void {
 }
 
 function createMainWindow(): BrowserWindow {
-  const iconCandidate = path.resolve(__dirname, '../assets/tray-icon.png');
+  const iconCandidates = [
+    path.resolve(__dirname, '../assets/app-icon.ico'),
+    path.resolve(__dirname, '../assets/app-icon.png'),
+    path.resolve(__dirname, '../assets/tray-icon.png'),
+  ];
+  const iconPath = iconCandidates.find((p) => fs.existsSync(p));
   const win = new BrowserWindow({
     width: 1200,
     height: 780,
     minWidth: 960,
     minHeight: 640,
     title: 'WorkingTable',
-    icon: fs.existsSync(iconCandidate) ? iconCandidate : undefined,
+    icon: iconPath,
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),

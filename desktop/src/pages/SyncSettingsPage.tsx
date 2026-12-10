@@ -18,6 +18,9 @@ import type {
   SyncSettings,
 } from '@workingtable/shared';
 import { ToggleSwitch } from '../components/ToggleSwitch.js';
+import { PageHeader } from '../components/Atmosphere.js';
+import { SyncIllustration } from '../components/Illustrations.js';
+import { Reveal } from '../components/Motion.js';
 
 interface SyncSettingsPageProps {
   settings: SyncSettings | null;
@@ -118,42 +121,43 @@ export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({
   const token = syncState?.token ?? settings?.syncServerToken ?? '';
 
   return (
-    <div className="h-full min-h-0 flex flex-col gap-3.5">
-      <div className="shrink-0">
-        <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
-          同步与设置
-        </h1>
-        <p className="text-xs text-[var(--text-muted)] mt-1">
-          控制本地 HTTP 同步服务开关、监听端口与鉴权 Token，管理各教学平台适配器开关与数据备份。
-        </p>
-      </div>
+    <div className="h-full min-h-0 flex flex-col gap-4">
+      <PageHeader
+        eyebrow="Sync & Settings"
+        title="同步与设置"
+        subtitle="控制本地 HTTP 同步服务开关、监听端口与鉴权 Token，管理各教学平台适配器开关与数据备份。"
+        illustration={<SyncIllustration className="w-full h-full" />}
+      />
 
-      <div className="shrink-0 grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+      <Reveal delay={0.06} className="shrink-0 grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Local Sync Server Switch & Config */}
-        <div className="bento-card p-4 space-y-3.5">
+        <div className="bento-card p-5 space-y-4">
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-start gap-3">
               <div
-                className={`p-2.5 rounded-xl ${
+                className={`p-2.5 rounded-2xl ${
                   syncState?.running
                     ? 'bg-sage-50 text-sage-600 dark:bg-sage-500/15 dark:text-sage-300'
-                    : 'bg-ink-100 text-ink-500 dark:bg-ink-800 dark:text-ink-400'
+                    : 'bg-[var(--bg-muted)] text-[var(--text-muted)]'
                 }`}
               >
                 <Server className="w-5 h-5" />
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <h2 className="text-base font-semibold text-[var(--text-primary)]">
-                    本地同步服务开关
-                  </h2>
+                  <h2 className="wt-title text-[17px]">本地同步服务开关</h2>
                   <span
-                    className={`px-2 py-0.5 text-xs font-medium rounded-full ${
+                    className={`wt-chip ${
                       syncState?.running
                         ? 'bg-sage-100 text-sage-700 dark:bg-sage-500/20 dark:text-sage-300'
-                        : 'bg-ink-200 text-ink-700 dark:bg-ink-700 dark:text-ink-300'
+                        : 'bg-[var(--bg-muted)] text-[var(--text-secondary)]'
                     }`}
                   >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        syncState?.running ? 'bg-sage-500 wt-breathe' : 'bg-ink-400'
+                      }`}
+                    />
                     {syncState?.running ? '运行中' : '已关闭'}
                   </span>
                 </div>
@@ -172,7 +176,7 @@ export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({
           </div>
 
           {syncState?.lastError && (
-            <div className="text-xs text-brick-600 dark:text-brick-400 bg-brick-50 dark:bg-brick-500/10 px-3 py-2 rounded-lg">
+            <div className="text-xs text-brick-600 dark:text-brick-300 bg-brick-50 dark:bg-brick-500/10 px-3 py-2 rounded-xl">
               {syncState.lastError}
             </div>
           )}
@@ -192,12 +196,12 @@ export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({
                 max={65535}
                 value={portInput}
                 onChange={(e) => setPortInput(e.target.value)}
-                className="w-28 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-clay-500"
+                className="wt-input !w-28 !text-sm !py-1.5 font-mono tabular-nums"
               />
               <button
                 type="submit"
                 disabled={savingPort}
-                className="px-3.5 py-2 rounded-xl bg-clay-600 text-white text-xs font-medium hover:bg-clay-700 disabled:opacity-50 transition-colors"
+                className="wt-btn-primary shrink-0"
               >
                 {savingPort ? '应用中...' : '应用端口'}
               </button>
@@ -212,13 +216,13 @@ export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({
               本地鉴权 Token（复制到浏览器扩展使用）
             </label>
             <div className="flex items-center gap-2">
-              <div className="flex-1 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] font-mono text-xs text-[var(--text-primary)] truncate">
+              <div className="flex-1 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-mono text-xs text-[var(--text-primary)] truncate">
                 {showToken ? token : '•'.repeat(Math.max(16, token.length || 24))}
               </div>
               <button
                 type="button"
                 onClick={() => setShowToken((v) => !v)}
-                className="p-2 rounded-xl border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                className="wt-icon-btn"
                 title={showToken ? '隐藏 Token' : '显示 Token'}
               >
                 {showToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -226,7 +230,7 @@ export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({
               <button
                 type="button"
                 onClick={() => void handleCopyToken()}
-                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
+                className="wt-btn-secondary shrink-0"
               >
                 {copied ? (
                   <>
@@ -241,7 +245,7 @@ export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({
               <button
                 type="button"
                 onClick={() => void onRegenerateToken()}
-                className="p-2 rounded-xl border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                className="wt-icon-btn"
                 title="重置 Token"
               >
                 <RefreshCw className="w-4 h-4" />
@@ -251,14 +255,12 @@ export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({
         </div>
 
         {/* Platform Adapters */}
-        <div className="bento-card p-4 space-y-2.5">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-clay-500" />
+        <div className="bento-card p-5 space-y-3">
+          <div className="flex items-start gap-2.5">
+            <ShieldCheck className="w-4 h-4 text-[var(--accent)] mt-1 shrink-0" />
             <div>
-              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                平台适配器开关
-              </h2>
-              <p className="text-xs text-[var(--text-muted)]">
+              <h2 className="wt-title text-[17px]">平台适配器开关</h2>
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">
                 统一数据入口已就绪，可按需开启或停用单个平台同步。
               </p>
             </div>
@@ -268,15 +270,16 @@ export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({
             {ADAPTER_META.map((item) => {
               const enabled = Boolean(settings?.adapters[item.id]);
               return (
-                <div key={item.id} className="py-2 flex items-center justify-between gap-3">
+                <div
+                  key={item.id}
+                  className="py-2.5 px-2 -mx-2 rounded-xl flex items-center justify-between gap-3 hover:bg-[var(--bg-muted)]/50 transition-colors"
+                >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium text-[var(--text-primary)]">
+                      <span className="text-[13px] font-medium text-[var(--text-primary)]">
                         {item.name}
                       </span>
-                      <span className="px-1.5 py-0.5 text-[10px] rounded bg-[var(--bg-muted)] text-[var(--text-muted)]">
-                        {item.tag}
-                      </span>
+                      <span className="wt-chip-neutral">{item.tag}</span>
                     </div>
                     <p className="text-xs text-[var(--text-muted)] mt-0.5">{item.desc}</p>
                   </div>
@@ -297,14 +300,13 @@ export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({
             })}
           </div>
         </div>
-
-      </div>
+      </Reveal>
 
       {/* Sync Logs (independently scrollable) */}
-      <div className="bento-card p-4 flex-1 min-h-0 flex flex-col gap-2.5">
+      <Reveal delay={0.14} className="bento-card p-5 flex-1 min-h-0 flex flex-col gap-3">
         <div className="shrink-0 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-[var(--text-primary)]">同步活动日志</h2>
-          <span className="text-xs text-[var(--text-muted)]">
+          <h2 className="wt-title text-[17px]">同步活动日志</h2>
+          <span className="text-xs text-[var(--text-muted)] tabular-nums">
             共 {syncLogs.length} 条记录
           </span>
         </div>
@@ -314,70 +316,71 @@ export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({
             暂无同步日志。启动本地同步服务后，使用 Chrome/Edge 扩展点击「发送测试同步」即可验证通信。
           </div>
         ) : (
-          <div className="flex-1 min-h-0 overflow-y-auto wt-scroll pr-1 divide-y divide-[var(--border-subtle)]">
+          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden wt-scroll pr-1 divide-y divide-[var(--border-subtle)]">
             {syncLogs.map((log) => (
               <div
                 key={log.id}
-                className="py-2 flex items-center justify-between gap-4 text-xs"
+                className="py-2 px-2 rounded-lg flex items-center justify-between gap-4 text-xs hover:bg-[var(--bg-muted)]/50 transition-colors"
               >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="px-2 py-0.5 rounded-md bg-[var(--bg-muted)] font-mono text-[11px] text-[var(--text-secondary)] shrink-0">
-                    {log.eventType}
-                  </span>
-                  <span className="px-2 py-0.5 rounded-md bg-clay-50 text-clay-700 dark:bg-clay-500/15 dark:text-clay-300 text-[11px] shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="wt-chip-neutral font-mono shrink-0">{log.eventType}</span>
+                  <span className="wt-chip bg-clay-50 text-clay-700 dark:bg-clay-500/15 dark:text-clay-300 shrink-0">
                     {log.source}
                   </span>
                   <span className="text-[var(--text-primary)] truncate">{log.summary}</span>
                 </div>
-                <span className="text-[var(--text-muted)] shrink-0 font-mono">
+                <span className="text-[var(--text-muted)] shrink-0 font-mono tabular-nums">
                   {new Date(log.createdAt).toLocaleString('zh-CN')}
                 </span>
               </div>
             ))}
           </div>
         )}
-      </div>
+      </Reveal>
 
       {/* Appearance & Backup */}
-      <div className="bento-card px-4 py-3 shrink-0 flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-1">
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">通用与本地备份</h2>
-            <p className="text-xs text-[var(--text-muted)]">
-              全局呼出快捷键：
-              <code className="font-mono px-1.5 py-0.5 rounded bg-[var(--bg-muted)] text-[var(--text-secondary)]">
-                {settings?.globalShortcut ?? 'CommandOrControl+Shift+W'}
-              </code>
-              （关闭窗口自动缩入系统托盘）
-            </p>
-            {backupNotice && (
-              <p className="text-xs text-sage-600 dark:text-sage-400">{backupNotice}</p>
-            )}
-          </div>
+      <Reveal
+        delay={0.22}
+        className="bento-card px-5 py-4 shrink-0 flex flex-wrap items-center justify-between gap-3"
+      >
+        <div className="space-y-1">
+          <h2 className="wt-title text-[17px]">通用与本地备份</h2>
+          <p className="text-xs text-[var(--text-muted)]">
+            全局呼出快捷键：
+            <code className="font-mono px-1.5 py-0.5 rounded-md bg-[var(--bg-muted)] text-[var(--text-secondary)]">
+              {settings?.globalShortcut ?? 'CommandOrControl+Shift+W'}
+            </code>
+            （关闭窗口自动缩入系统托盘）
+          </p>
+          {backupNotice && (
+            <p className="text-xs text-sage-600 dark:text-sage-400">{backupNotice}</p>
+          )}
+        </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              className="px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
-            >
-              切换{settings?.theme === 'dark' ? '浅色' : '深色'}主题
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleImport()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
-            >
-              <Upload className="w-3.5 h-3.5" /> 导入 JSON 备份
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleExport()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-ink-900 text-white dark:bg-ink-100 dark:text-ink-900 text-xs font-medium hover:opacity-90"
-            >
-              <Download className="w-3.5 h-3.5" /> 导出 JSON 备份
-            </button>
-          </div>
-      </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            className="wt-btn-secondary"
+          >
+            切换{settings?.theme === 'dark' ? '浅色' : '深色'}主题
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleImport()}
+            className="wt-btn-secondary"
+          >
+            <Upload className="w-3.5 h-3.5" /> 导入 JSON 备份
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleExport()}
+            className="wt-btn-dark"
+          >
+            <Download className="w-3.5 h-3.5" /> 导出 JSON 备份
+          </button>
+        </div>
+      </Reveal>
     </div>
   );
 };

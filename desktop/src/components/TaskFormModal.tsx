@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Plus, Trash2, X } from 'lucide-react';
 import type {
   CreateTaskInput,
@@ -6,6 +7,7 @@ import type {
   TaskPriority,
   UpdateTaskInput,
 } from '@workingtable/shared';
+import { EASE_GENTLE } from './Motion.js';
 
 interface TaskFormModalProps {
   open: boolean;
@@ -68,7 +70,14 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
     setError(null);
   }, [open, editingTask, defaultDueAt]);
 
-  if (!open) return null;
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, onClose]);
 
   const handleAddSubtask = () => {
     const trimmed = subtaskDraft.trim();
@@ -118,179 +127,206 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink-950/50 p-4">
-      <div
-        data-polish-slot="modal-task-form"
-        className="w-full max-w-lg rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-xl overflow-hidden"
-      >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--border-subtle)]">
-          <h2 className="text-base font-semibold text-[var(--text-primary)]">
-            {editingTask ? '编辑作业 / DDL' : '新建作业 / DDL'}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-muted)]"
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          key="task-form-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.24, ease: EASE_GENTLE }}
+          onClick={onClose}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink-950/40 backdrop-blur-[3px] p-4"
+        >
+          <motion.div
+            key="task-form-dialog"
+            data-polish-slot="modal-task-form"
+            initial={{ opacity: 0, scale: 0.96, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: 8, transition: { duration: 0.2, ease: EASE_GENTLE } }}
+            transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-pop)] overflow-hidden"
           >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <form onSubmit={(e) => void handleSubmit(e)} className="p-5 space-y-4 max-h-[80vh] overflow-y-auto">
-          <div>
-            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-              标题 *
-            </label>
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="例如：数据结构实验三报告"
-              className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-clay-500"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                课程名称
-              </label>
-              <input
-                type="text"
-                value={courseName}
-                onChange={(e) => setCourseName(e.target.value)}
-                placeholder="例如：数据结构与算法"
-                className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-clay-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                优先级
-              </label>
-              <select
-                value={priority}
-                onChange={(e) => setPriority(e.target.value as TaskPriority)}
-                className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-clay-500"
+            <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--border-subtle)]">
+              <h2 className="wt-title text-lg">
+                {editingTask ? '编辑作业 / DDL' : '新建作业 / DDL'}
+              </h2>
+              <button
+                type="button"
+                onClick={onClose}
+                className="wt-icon-btn"
+                aria-label="关闭"
               >
-                <option value="high">高优先级</option>
-                <option value="medium">中优先级</option>
-                <option value="low">低优先级</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                截止时间 (DDL)
-              </label>
-              <input
-                type="datetime-local"
-                value={dueLocal}
-                onChange={(e) => setDueLocal(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-clay-500"
-              />
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                原页面链接（可选）
-              </label>
-              <input
-                type="url"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                placeholder="https://..."
-                className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-clay-500"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-              备注说明（可选）
-            </label>
-            <textarea
-              rows={2}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="提交要求、命名规范等..."
-              className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-clay-500"
-            />
-          </div>
-
-          {!editingTask && (
-            <div className="space-y-2">
-              <label className="block text-xs font-medium text-[var(--text-secondary)]">
-                初始子任务拆解（可选）
-              </label>
-              <div className="flex gap-2">
+            <form
+              onSubmit={(e) => void handleSubmit(e)}
+              className="p-6 space-y-4 max-h-[80vh] overflow-y-auto wt-scroll"
+            >
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+                  标题 *
+                </label>
                 <input
                   type="text"
-                  value={subtaskDraft}
-                  onChange={(e) => setSubtaskDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleAddSubtask();
-                    }
-                  }}
-                  placeholder="输入子任务后点添加"
-                  className="flex-1 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-clay-500"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="例如：数据结构实验三报告"
+                  className="wt-input !text-sm !py-2"
                 />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+                    课程名称
+                  </label>
+                  <input
+                    type="text"
+                    value={courseName}
+                    onChange={(e) => setCourseName(e.target.value)}
+                    placeholder="例如：数据结构与算法"
+                    className="wt-input !text-sm !py-2"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+                    优先级
+                  </label>
+                  <select
+                    value={priority}
+                    onChange={(e) => setPriority(e.target.value as TaskPriority)}
+                    className="wt-input !text-sm !py-2"
+                  >
+                    <option value="high">高优先级</option>
+                    <option value="medium">中优先级</option>
+                    <option value="low">低优先级</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+                    截止时间 (DDL)
+                  </label>
+                  <input
+                    type="datetime-local"
+                    value={dueLocal}
+                    onChange={(e) => setDueLocal(e.target.value)}
+                    className="wt-input !text-sm !py-2 tabular-nums"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+                    原页面链接（可选）
+                  </label>
+                  <input
+                    type="url"
+                    value={url}
+                    onChange={(e) => setUrl(e.target.value)}
+                    placeholder="https://..."
+                    className="wt-input !text-sm !py-2"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+                  备注说明（可选）
+                </label>
+                <textarea
+                  rows={2}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="提交要求、命名规范等..."
+                  className="wt-input !text-sm !py-2"
+                />
+              </div>
+
+              {!editingTask && (
+                <div className="space-y-2">
+                  <label className="block text-xs font-medium text-[var(--text-secondary)]">
+                    初始子任务拆解（可选）
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={subtaskDraft}
+                      onChange={(e) => setSubtaskDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddSubtask();
+                        }
+                      }}
+                      placeholder="输入子任务后点添加"
+                      className="wt-input flex-1"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddSubtask}
+                      className="wt-btn-secondary shrink-0"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> 添加
+                    </button>
+                  </div>
+                  {subtasks.length > 0 && (
+                    <ul className="space-y-1.5">
+                      {subtasks.map((st, idx) => (
+                        <li
+                          key={`${st}-${idx}`}
+                          className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-[var(--bg-muted)] text-xs text-[var(--text-primary)]"
+                        >
+                          <span className="truncate">{st}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSubtasks((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            className="wt-icon-btn !p-1 hover:!text-brick-500"
+                            aria-label="删除子任务"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              {error && (
+                <div className="rounded-xl bg-brick-50 dark:bg-brick-500/10 px-3 py-2 text-xs text-brick-600 dark:text-brick-300">
+                  {error}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-[var(--border-subtle)]">
                 <button
                   type="button"
-                  onClick={handleAddSubtask}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
+                  onClick={onClose}
+                  className="wt-btn-secondary"
                 >
-                  <Plus className="w-3.5 h-3.5" /> 添加
+                  取消
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="wt-btn-primary"
+                >
+                  {submitting ? '保存中...' : editingTask ? '保存修改' : '创建任务'}
                 </button>
               </div>
-              {subtasks.length > 0 && (
-                <ul className="space-y-1">
-                  {subtasks.map((st, idx) => (
-                    <li
-                      key={`${st}-${idx}`}
-                      className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-[var(--bg-muted)] text-xs text-[var(--text-primary)]"
-                    >
-                      <span className="truncate">{st}</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSubtasks((prev) => prev.filter((_, i) => i !== idx))
-                        }
-                        className="text-[var(--text-muted)] hover:text-brick-500"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-
-          {error && <div className="text-xs text-brick-500">{error}</div>}
-
-          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
-            >
-              取消
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="px-4 py-2 rounded-xl bg-clay-600 text-white text-xs font-medium hover:bg-clay-700 disabled:opacity-50"
-            >
-              {submitting ? '保存中...' : editingTask ? '保存修改' : '创建任务'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+            </form>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };

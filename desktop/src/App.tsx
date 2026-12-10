@@ -71,8 +71,17 @@ export const App: React.FC = () => {
   const loadInitialData = useCallback(async () => {
     const bridge = window.workingTable;
     if (!bridge) {
-      setSettings(FALLBACK_SETTINGS);
-      setSyncState(FALLBACK_SYNC_STATE);
+      if (import.meta.env.DEV) {
+        const preview = await import('./dev/previewData.js');
+        setSettings(preview.PREVIEW_SETTINGS);
+        setSyncState(preview.createPreviewSyncState());
+        setSyncLogs(preview.createPreviewSyncLogs());
+        setTasks(preview.createPreviewTasks());
+        setBilibiliCourses(preview.createPreviewCourses());
+      } else {
+        setSettings(FALLBACK_SETTINGS);
+        setSyncState(FALLBACK_SYNC_STATE);
+      }
       return;
     }
 
@@ -140,7 +149,15 @@ export const App: React.FC = () => {
 
   const handleToggleSync = async (enabled: boolean) => {
     const bridge = window.workingTable;
-    if (!bridge) return;
+    if (!bridge) {
+      if (import.meta.env.DEV) {
+        setSyncState((prev) =>
+          prev ? { ...prev, enabled, running: enabled, lastError: null } : prev
+        );
+        setSettings((prev) => (prev ? { ...prev, syncServerEnabled: enabled } : prev));
+      }
+      return;
+    }
     setTogglingSync(true);
     try {
       const next = await bridge.toggleSyncServer(enabled);
@@ -152,21 +169,39 @@ export const App: React.FC = () => {
 
   const handleUpdatePort = async (port: number) => {
     const bridge = window.workingTable;
-    if (!bridge) return;
+    if (!bridge) {
+      if (import.meta.env.DEV) {
+        setSyncState((prev) => (prev ? { ...prev, port } : prev));
+        setSettings((prev) => (prev ? { ...prev, syncServerPort: port } : prev));
+      }
+      return;
+    }
     const next = await bridge.updateSyncPort(port);
     setSyncState(next);
   };
 
   const handleRegenerateToken = async () => {
     const bridge = window.workingTable;
-    if (!bridge) return;
+    if (!bridge) {
+      if (import.meta.env.DEV) {
+        const nextToken = `wt_preview_${Math.random().toString(16).slice(2, 18)}`;
+        setSyncState((prev) => (prev ? { ...prev, token: nextToken } : prev));
+        setSettings((prev) => (prev ? { ...prev, syncServerToken: nextToken } : prev));
+      }
+      return;
+    }
     const next = await bridge.regenerateSyncToken();
     setSyncState(next);
   };
 
   const handleUpdateAdapters = async (adapters: Record<AdapterId, boolean>) => {
     const bridge = window.workingTable;
-    if (!bridge) return;
+    if (!bridge) {
+      if (import.meta.env.DEV) {
+        setSettings((prev) => (prev ? { ...prev, adapters } : prev));
+      }
+      return;
+    }
     const updated = await bridge.updateSettings({ adapters });
     setSettings(updated);
   };
@@ -211,49 +246,149 @@ export const App: React.FC = () => {
   // Task CRUD handlers
   const handleCreateTask = async (input: CreateTaskInput) => {
     const bridge = window.workingTable;
-    if (!bridge) return;
+    if (!bridge) {
+      if (import.meta.env.DEV) {
+        const now = new Date().toISOString();
+        const taskId = `preview-task-${Date.now()}`;
+        const newTask: Task = {
+          id: taskId,
+          source: 'manual',
+          externalId: null,
+          title: input.title,
+          courseName: input.courseName ?? '',
+          dueAt: input.dueAt ?? null,
+          priority: input.priority ?? 'medium',
+          status: 'todo',
+          url: input.url ?? null,
+          description: input.description ?? null,
+          subtasks: (input.subtasks ?? []).map((title, idx) => ({
+            id: `preview-sub-${Date.now()}-${idx}`,
+            taskId,
+            title,
+            completed: false,
+            sortOrder: idx + 1,
+          })),
+          createdAt: now,
+          updatedAt: now,
+        };
+        setTasks((prev) => [newTask, ...prev]);
+      }
+      return;
+    }
     await bridge.createTask(input);
     await refreshTasks();
   };
 
   const handleUpdateTask = async (id: string, patch: UpdateTaskInput) => {
     const bridge = window.workingTable;
-    if (!bridge) return;
+    if (!bridge) {
+      if (import.meta.env.DEV) {
+        const now = new Date().toISOString();
+        setTasks((prev) =>
+          prev.map((t) => (t.id === id ? { ...t, ...patch, updatedAt: now } : t))
+        );
+      }
+      return;
+    }
     await bridge.updateTask(id, patch);
     await refreshTasks();
   };
 
   const handleToggleTaskStatus = async (id: string) => {
     const bridge = window.workingTable;
-    if (!bridge) return;
+    if (!bridge) {
+      if (import.meta.env.DEV) {
+        const now = new Date().toISOString();
+        setTasks((prev) =>
+          prev.map((t) =>
+            t.id === id
+              ? { ...t, status: t.status === 'done' ? 'todo' : 'done', updatedAt: now }
+              : t
+          )
+        );
+      }
+      return;
+    }
     await bridge.toggleTaskStatus(id);
     await refreshTasks();
   };
 
   const handleDeleteTask = async (id: string) => {
     const bridge = window.workingTable;
-    if (!bridge) return;
+    if (!bridge) {
+      if (import.meta.env.DEV) {
+        setTasks((prev) => prev.filter((t) => t.id !== id));
+      }
+      return;
+    }
     await bridge.deleteTask(id);
     await refreshTasks();
   };
 
   const handleAddSubtask = async (taskId: string, title: string) => {
     const bridge = window.workingTable;
-    if (!bridge) return;
+    if (!bridge) {
+      if (import.meta.env.DEV) {
+        const now = new Date().toISOString();
+        setTasks((prev) =>
+          prev.map((t) =>
+            t.id === taskId
+              ? {
+                  ...t,
+                  subtasks: [
+                    ...t.subtasks,
+                    {
+                      id: `preview-sub-${Date.now()}`,
+                      taskId,
+                      title,
+                      completed: false,
+                      sortOrder: t.subtasks.length + 1,
+                    },
+                  ],
+                  updatedAt: now,
+                }
+              : t
+          )
+        );
+      }
+      return;
+    }
     await bridge.addSubtask(taskId, title);
     await refreshTasks();
   };
 
   const handleToggleSubtask = async (subtaskId: string) => {
     const bridge = window.workingTable;
-    if (!bridge) return;
+    if (!bridge) {
+      if (import.meta.env.DEV) {
+        setTasks((prev) =>
+          prev.map((t) => ({
+            ...t,
+            subtasks: t.subtasks.map((s) =>
+              s.id === subtaskId ? { ...s, completed: !s.completed } : s
+            ),
+          }))
+        );
+      }
+      return;
+    }
     await bridge.toggleSubtask(subtaskId);
     await refreshTasks();
   };
 
   const handleDeleteSubtask = async (subtaskId: string) => {
     const bridge = window.workingTable;
-    if (!bridge) return;
+    if (!bridge) {
+      if (import.meta.env.DEV) {
+        setTasks((prev) =>
+          prev.map((t) => ({
+            ...t,
+            subtasks: t.subtasks.filter((s) => s.id !== subtaskId),
+          }))
+        );
+      }
+      return;
+    }
     await bridge.deleteSubtask(subtaskId);
     await refreshTasks();
   };
@@ -269,28 +404,90 @@ export const App: React.FC = () => {
 
   const handleImportBilibiliCourse = async (input: BilibiliCourseInput) => {
     const bridge = window.workingTable;
-    if (!bridge) return;
+    if (!bridge) {
+      if (import.meta.env.DEV) {
+        const now = new Date().toISOString();
+        const courseId = `preview-course-${Date.now()}`;
+        const episodes = input.episodes.map((ep, idx) => ({
+          id: `preview-ep-${Date.now()}-${idx}`,
+          courseId,
+          bvid: ep.bvid,
+          pageNumber: ep.pageNumber,
+          sortOrder: ep.sortOrder ?? idx + 1,
+          title: ep.title,
+          durationSec: ep.durationSec,
+          watchedSec: ep.watchedSec ?? 0,
+          completed: ep.completed ?? false,
+          lastWatchedAt: null,
+        }));
+        const course: BilibiliCourse = {
+          id: courseId,
+          bvid: input.bvid,
+          title: input.title,
+          upName: input.upName,
+          coverUrl: input.coverUrl ?? null,
+          courseType: input.courseType ?? (episodes.length > 1 ? 'multi_p' : 'single'),
+          totalDurationSec: episodes.reduce((s, e) => s + e.durationSec, 0),
+          archived: false,
+          episodes,
+          createdAt: now,
+          updatedAt: now,
+        };
+        setBilibiliCourses((prev) => [course, ...prev]);
+      }
+      return;
+    }
     await bridge.importBilibiliCourse(input);
     await refreshCourses();
   };
 
   const handleToggleBilibiliEpisode = async (episodeId: string, completed?: boolean) => {
     const bridge = window.workingTable;
-    if (!bridge) return;
+    if (!bridge) {
+      if (import.meta.env.DEV) {
+        setBilibiliCourses((prev) =>
+          prev.map((c) => ({
+            ...c,
+            episodes: c.episodes.map((ep) =>
+              ep.id === episodeId
+                ? {
+                    ...ep,
+                    completed: completed ?? !ep.completed,
+                    watchedSec: completed ?? !ep.completed ? ep.durationSec : 0,
+                  }
+                : ep
+            ),
+          }))
+        );
+      }
+      return;
+    }
     await bridge.toggleBilibiliEpisode(episodeId, completed);
     await refreshCourses();
   };
 
   const handleSetBilibiliArchived = async (courseId: string, archived: boolean) => {
     const bridge = window.workingTable;
-    if (!bridge) return;
+    if (!bridge) {
+      if (import.meta.env.DEV) {
+        setBilibiliCourses((prev) =>
+          prev.map((c) => (c.id === courseId ? { ...c, archived } : c))
+        );
+      }
+      return;
+    }
     await bridge.setBilibiliCourseArchived(courseId, archived);
     await refreshCourses();
   };
 
   const handleDeleteBilibiliCourse = async (courseId: string) => {
     const bridge = window.workingTable;
-    if (!bridge) return;
+    if (!bridge) {
+      if (import.meta.env.DEV) {
+        setBilibiliCourses((prev) => prev.filter((c) => c.id !== courseId));
+      }
+      return;
+    }
     await bridge.deleteBilibiliCourse(courseId);
     await refreshCourses();
   };

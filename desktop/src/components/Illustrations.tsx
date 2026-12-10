@@ -161,7 +161,10 @@ export const CoverArt: React.FC<{ seed?: string; className?: string; label?: str
   for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
   const [bg, fg] = palettes[h % palettes.length];
   return (
-    <div className={`relative overflow-hidden ${className}`} style={{ background: bg }}>
+    <div
+      className={`relative overflow-hidden dark:brightness-[0.82] dark:saturate-[0.85] ${className}`}
+      style={{ background: bg }}
+    >
       <svg viewBox="0 0 160 100" className="absolute inset-0 w-full h-full" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
         <path d="M-10 80c30-30 60 10 90-20s60-10 90-30v80H-10Z" fill={fg} opacity="0.18" />
         <circle cx="128" cy="24" r="14" fill={fg} opacity="0.22" />

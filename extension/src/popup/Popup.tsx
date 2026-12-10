@@ -44,6 +44,35 @@ function getCourseKey(c: ChaoxingCourseSummary): string {
   return `${c.courseId}_${c.clazzId}`;
 }
 
+const PopupLogoMark: React.FC = () => (
+  <svg
+    width="28"
+    height="28"
+    viewBox="0 0 64 64"
+    className="logo-mark"
+    role="img"
+    aria-label="WorkingTable"
+  >
+    <rect width="64" height="64" rx="16" fill="#D97757" />
+    <g fill="none" stroke="#FBF5EC" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M11 23.5c6.5-3.2 13.5-3.2 21 0.8V47c-7.5-3.8-14.5-3.8-21-0.6Z" />
+      <path d="M32 24.3c7.5-4 14.5-4 21-0.8v22.9c-6.5-3.2-13.5-3.2-21 0.6" />
+      <path d="M17 31.5c3.2-1 6.4-0.8 9.5 0.4M17 37c3.2-1 6.4-0.8 9.5 0.4" strokeWidth="2.2" opacity="0.7" />
+      <path d="M36 37.6c1.4-1.5 2.6 0.4 3.8-0.9" strokeWidth="2.2" />
+    </g>
+    <g strokeLinejoin="round">
+      <path
+        d="M41.6 34.4 L46.4 30 L56 13.6 L51.2 10.8 L41.6 27.2 Z"
+        fill="#FBF5EC"
+        stroke="#D97757"
+        strokeWidth="3.4"
+      />
+      <path d="M41.6 34.4 L46.4 30 L56 13.6 L51.2 10.8 L41.6 27.2 Z" fill="#FBF5EC" />
+      <path d="M46.4 30 L41.6 27.2" stroke="#D97757" strokeWidth="1.4" strokeLinecap="round" />
+    </g>
+  </svg>
+);
+
 export const Popup: React.FC = () => {
   const [port, setPort] = useState(String(DEFAULT_SYNC_PORT));
   const [token, setToken] = useState('');
@@ -59,6 +88,7 @@ export const Popup: React.FC = () => {
   const [syncResult, setSyncResult] = useState<ChaoxingSyncResponse | null>(null);
 
   const runHealthCheck = useCallback(() => {
+    if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) return;
     chrome.runtime.sendMessage(
       { type: 'CHECK_HEALTH' },
       (res?: { health?: HealthCheckResult }) => {
@@ -73,6 +103,7 @@ export const Popup: React.FC = () => {
   }, []);
 
   const scanActiveTab = useCallback(() => {
+    if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) return;
     chrome.runtime.sendMessage({ type: 'SCAN_ACTIVE_TAB' }, (res?: ActiveTabScan) => {
       if (!res) return;
       setScan(res);
@@ -91,6 +122,7 @@ export const Popup: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) return;
     chrome.runtime.sendMessage(
       { type: 'GET_CONFIG' },
       (res?: { config?: { port: number; token: string } }) => {
@@ -283,13 +315,13 @@ export const Popup: React.FC = () => {
       {/* Header */}
       <div className="card header">
         <div className="title-group">
-          <div className="logo">WT</div>
+          <PopupLogoMark />
           <div>
             <div className="title">WorkingTable Sync</div>
             <div className="subtitle">学习通作业 · B 站网课同步</div>
           </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div className="header-actions">
           <span className={badgeClass}>{badgeText}</span>
           <button
             type="button"
@@ -326,10 +358,10 @@ export const Popup: React.FC = () => {
             />
           </div>
           <div className="btn-row">
-            <button type="submit" className="btn btn-primary" style={{ flex: 1 }} disabled={busy}>
+            <button type="submit" className="btn btn-primary btn-flex" disabled={busy}>
               保存配置
             </button>
-            <button type="button" className="btn" style={{ flex: 1 }} disabled={busy} onClick={runHealthCheck}>
+            <button type="button" className="btn btn-flex" disabled={busy} onClick={runHealthCheck}>
               测试连接
             </button>
           </div>
@@ -351,19 +383,19 @@ export const Popup: React.FC = () => {
 
           {chaoxingCourses.length > 0 ? (
             <>
-              <div className="btn-row" style={{ marginBottom: 8 }}>
+              <div className="btn-row course-toolbar">
                 <button type="button" className="btn btn-sm" onClick={handleSelectAll}>
                   全选
                 </button>
                 <button type="button" className="btn btn-sm" onClick={handleSelectNone}>
                   全不选
                 </button>
-                <span className="subtitle" style={{ marginLeft: 'auto', alignSelf: 'center' }}>
+                <span className="subtitle selected-count">
                   已选 {selectedCourses.length} 门
                 </span>
               </div>
 
-              <div className="course-list">
+              <div className="course-list wt-scroll">
                 {chaoxingCourses.map((course) => {
                   const key = getCourseKey(course);
                   const checked = selectedKeys.has(key);
@@ -373,9 +405,9 @@ export const Popup: React.FC = () => {
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleCourse(key)}
-                        style={{ marginTop: 2 }}
+                        className="course-checkbox"
                       />
-                      <div style={{ minWidth: 0 }}>
+                      <div className="course-body">
                         <div className="course-name">{course.courseName}</div>
                         <div className="course-meta">
                           {[course.teacherName, course.openTime].filter(Boolean).join(' · ') ||
@@ -462,10 +494,10 @@ export const Popup: React.FC = () => {
             打开学习通「课程列表」可勾选课程批量同步作业；打开 B 站视频页可一键加入网课追踪。
           </div>
           <div className="btn-row">
-            <button type="button" className="btn" style={{ flex: 1 }} disabled={busy} onClick={runHealthCheck}>
+            <button type="button" className="btn btn-flex" disabled={busy} onClick={runHealthCheck}>
               测试连接
             </button>
-            <button type="button" className="btn btn-primary" style={{ flex: 1 }} disabled={busy} onClick={handleTestPing}>
+            <button type="button" className="btn btn-primary btn-flex" disabled={busy} onClick={handleTestPing}>
               发送测试同步
             </button>
           </div>
@@ -480,7 +512,7 @@ export const Popup: React.FC = () => {
 
       {/* Adapter Registry Pills */}
       <div className="card">
-        <div className="subtitle">已注册平台适配器</div>
+        <div className="eyebrow">已注册平台适配器</div>
         <div className="adapters">
           {SITE_ADAPTERS.map((adapter) => (
             <span key={adapter.id} className="adapter-pill">
