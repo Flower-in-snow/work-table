@@ -144,7 +144,7 @@ export const BilibiliImportModal: React.FC<BilibiliImportModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink-950/50 p-4">
       <div
         data-polish-slot="modal-bilibili-import"
         className="w-full max-w-xl rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-xl overflow-hidden"
@@ -200,13 +200,13 @@ export const BilibiliImportModal: React.FC<BilibiliImportModalProps> = ({
                   value={urlInput}
                   onChange={(e) => setUrlInput(e.target.value)}
                   placeholder="粘贴 B 站视频链接、b23.tv 短链或 BV 号..."
-                  className="flex-1 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="flex-1 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-clay-500"
                 />
                 <button
                   type="button"
                   disabled={parsing}
                   onClick={() => void handleParse()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-clay-600 text-white text-xs font-medium hover:bg-clay-700 disabled:opacity-50"
                 >
                   {parsing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   {parsing ? '解析中...' : '解析链接'}
@@ -271,7 +271,7 @@ export const BilibiliImportModal: React.FC<BilibiliImportModalProps> = ({
                       type="button"
                       disabled={saving}
                       onClick={() => void handleConfirmUrlImport()}
-                      className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700 disabled:opacity-50"
+                      className="px-4 py-2 rounded-xl bg-clay-600 text-white text-xs font-medium hover:bg-clay-700 disabled:opacity-50"
                     >
                       {saving ? '导入中...' : '确认导入面板'}
                     </button>
@@ -344,7 +344,7 @@ export const BilibiliImportModal: React.FC<BilibiliImportModalProps> = ({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700 disabled:opacity-50"
+                  className="px-4 py-2 rounded-xl bg-clay-600 text-white text-xs font-medium hover:bg-clay-700 disabled:opacity-50"
                 >
                   {saving ? '保存中...' : '保存网课'}
                 </button>
@@ -352,7 +352,7 @@ export const BilibiliImportModal: React.FC<BilibiliImportModalProps> = ({
             </form>
           )}
 
-          {error && <div className="text-xs text-rose-500">{error}</div>}
+          {error && <div className="text-xs text-brick-500">{error}</div>}
         </div>
       </div>
     </div>

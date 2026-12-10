@@ -19,6 +19,9 @@ import { OverviewPage } from './pages/OverviewPage.js';
 import { DeadlinesPage } from './pages/DeadlinesPage.js';
 import { BilibiliPage } from './pages/BilibiliPage.js';
 import { SyncSettingsPage } from './pages/SyncSettingsPage.js';
+import { AnimatePresence, motion } from 'motion/react';
+import { Atmosphere } from './components/Atmosphere.js';
+import { pageVariants } from './components/Motion.js';
 
 const FALLBACK_SETTINGS: SyncSettings = {
   syncServerEnabled: true,
@@ -302,8 +305,17 @@ export const App: React.FC = () => {
         onToggleTheme={() => void handleToggleTheme()}
       />
 
-      <main className="flex-1 min-w-0 h-full overflow-hidden p-5 lg:p-6 flex flex-col">
-        <div className="max-w-5xl w-full mx-auto flex-1 min-h-0 flex flex-col">
+      <main className="relative flex-1 min-w-0 h-full overflow-hidden flex flex-col">
+        <Atmosphere />
+        <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={activeTab}
+          variants={pageVariants}
+          initial="initial"
+          animate="animate"
+          exit="exit"
+          className="relative z-10 max-w-5xl w-full mx-auto flex-1 min-h-0 flex flex-col px-6 pt-7 pb-5 lg:px-8"
+        >
           {activeTab === 'overview' && (
             <OverviewPage
               syncState={syncState}
@@ -359,7 +371,8 @@ export const App: React.FC = () => {
               onImportBackup={handleImportBackup}
             />
           )}
-        </div>
+        </motion.div>
+        </AnimatePresence>
       </main>
     </div>
   );

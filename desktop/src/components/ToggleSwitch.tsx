@@ -1,4 +1,5 @@
 import React from 'react';
+import { motion } from 'motion/react';
 
 interface ToggleSwitchProps {
   checked: boolean;
@@ -21,14 +22,14 @@ export const ToggleSwitch: React.FC<ToggleSwitchProps> = ({
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 dark:focus:ring-offset-slate-900 disabled:opacity-50 disabled:cursor-not-allowed ${
-        checked ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-600'
+      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-colors duration-300 focus:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent-soft)] disabled:opacity-50 disabled:cursor-not-allowed ${
+        checked ? 'bg-[var(--accent-strong)] justify-end' : 'bg-[var(--border-strong)] justify-start'
       }`}
     >
-      <span
-        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ${
-          checked ? 'translate-x-5' : 'translate-x-0'
-        }`}
+      <motion.span
+        layout
+        transition={{ type: 'spring', stiffness: 520, damping: 34 }}
+        className="pointer-events-none inline-block h-5 w-5 rounded-full bg-[#fffaf5] shadow-[0_1px_3px_rgba(60,40,20,0.25)]"
       />
     </button>
   );

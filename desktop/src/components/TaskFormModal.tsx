@@ -118,7 +118,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink-950/50 p-4">
       <div
         data-polish-slot="modal-task-form"
         className="w-full max-w-lg rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-xl overflow-hidden"
@@ -146,7 +146,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="例如：数据结构实验三报告"
-              className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-clay-500"
             />
           </div>
 
@@ -160,7 +160,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
                 value={courseName}
                 onChange={(e) => setCourseName(e.target.value)}
                 placeholder="例如：数据结构与算法"
-                className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-clay-500"
               />
             </div>
 
@@ -171,7 +171,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
               <select
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as TaskPriority)}
-                className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-clay-500"
               >
                 <option value="high">高优先级</option>
                 <option value="medium">中优先级</option>
@@ -189,7 +189,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
                 type="datetime-local"
                 value={dueLocal}
                 onChange={(e) => setDueLocal(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-clay-500"
               />
             </div>
 
@@ -202,7 +202,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 placeholder="https://..."
-                className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-clay-500"
               />
             </div>
           </div>
@@ -216,7 +216,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="提交要求、命名规范等..."
-              className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-clay-500"
             />
           </div>
 
@@ -237,7 +237,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
                     }
                   }}
                   placeholder="输入子任务后点添加"
-                  className="flex-1 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="flex-1 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-clay-500"
                 />
                 <button
                   type="button"
@@ -260,7 +260,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
                         onClick={() =>
                           setSubtasks((prev) => prev.filter((_, i) => i !== idx))
                         }
-                        className="text-[var(--text-muted)] hover:text-rose-500"
+                        className="text-[var(--text-muted)] hover:text-brick-500"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -271,7 +271,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
             </div>
           )}
 
-          {error && <div className="text-xs text-rose-500">{error}</div>}
+          {error && <div className="text-xs text-brick-500">{error}</div>}
 
           <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
             <button
@@ -284,7 +284,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
             <button
               type="submit"
               disabled={submitting}
-              className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700 disabled:opacity-50"
+              className="px-4 py-2 rounded-xl bg-clay-600 text-white text-xs font-medium hover:bg-clay-700 disabled:opacity-50"
             >
               {submitting ? '保存中...' : editingTask ? '保存修改' : '创建任务'}
             </button>

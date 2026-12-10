@@ -1,9 +1,8 @@
 import React, { useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
   Calendar,
-  CheckSquare,
-  ChevronDown,
   ChevronRight,
   Clock,
   ExternalLink,
@@ -11,7 +10,6 @@ import {
   Pencil,
   Plus,
   Search,
-  Square,
   Trash2,
 } from 'lucide-react';
 import {
@@ -27,6 +25,8 @@ import {
 import { DeadlinesCalendar } from '../components/DeadlinesCalendar.js';
 import { TaskFormModal } from '../components/TaskFormModal.js';
 import { VisualPlaceholder } from '../components/VisualPlaceholder.js';
+import { PageHeader } from '../components/Atmosphere.js';
+import { DrawCheck, EASE_GENTLE, staggerChild, staggerParent } from '../components/Motion.js';
 
 interface DeadlinesPageProps {
   tasks: Task[];
@@ -53,51 +53,51 @@ const SOURCE_LABELS: Record<string, string> = {
 const URGENCY_BADGE: Record<TaskUrgency, { label: string; className: string }> = {
   overdue: {
     label: '已逾期 · 高优',
-    className: 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300',
+    className: 'bg-brick-100 text-brick-700 dark:bg-brick-500/20 dark:text-brick-300',
   },
   urgent: {
     label: '≤24h · 高优',
-    className: 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300',
+    className: 'bg-brick-100 text-brick-700 dark:bg-brick-500/20 dark:text-brick-300',
   },
   soon: {
     label: '≤48h · 中优',
-    className: 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300',
+    className: 'bg-ochre-100 text-ochre-700 dark:bg-ochre-500/20 dark:text-ochre-300',
   },
   upcoming: {
     label: '≤72h · 低优',
-    className: 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300',
+    className: 'bg-mist-100 text-mist-700 dark:bg-mist-500/20 dark:text-mist-300',
   },
   normal: {
     label: '充裕',
-    className: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300',
+    className: 'bg-sage-100 text-sage-700 dark:bg-sage-500/20 dark:text-sage-300',
   },
   none: {
     label: '未定 DDL · 需留意',
     className:
-      'border border-dashed border-violet-400 bg-violet-50 text-violet-700 dark:border-violet-500 dark:bg-violet-500/15 dark:text-violet-300',
+      'border border-dashed border-lavender-400 bg-lavender-50 text-lavender-700 dark:border-lavender-500 dark:bg-lavender-500/15 dark:text-lavender-300',
   },
   done: {
     label: '已完成',
-    className: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
+    className: 'bg-ink-100 text-ink-500 dark:bg-ink-800 dark:text-ink-400',
   },
 };
 
 const PRIORITY_BADGE: Record<string, { label: string; className: string }> = {
   high: {
     label: '高优先级',
-    className: 'bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:text-rose-300',
+    className: 'bg-brick-50 text-brick-600 dark:bg-brick-500/10 dark:text-brick-300',
   },
   medium: {
     label: '中优先级',
-    className: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
+    className: 'bg-ochre-50 text-ochre-700 dark:bg-ochre-500/10 dark:text-ochre-300',
   },
   low: {
     label: '低优先级',
-    className: 'bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300',
+    className: 'bg-mist-50 text-mist-700 dark:bg-mist-500/10 dark:text-mist-300',
   },
   undated: {
     label: '待补充 DDL',
-    className: 'bg-violet-50 text-violet-700 dark:bg-violet-500/10 dark:text-violet-300',
+    className: 'bg-lavender-50 text-lavender-700 dark:bg-lavender-500/10 dark:text-lavender-300',
   },
 };
 
@@ -212,55 +212,41 @@ export const DeadlinesPage: React.FC<DeadlinesPageProps> = ({
 
   return (
     <div className="h-full min-h-0 flex flex-col gap-4">
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
-            作业与 DDL
-          </h1>
-          <p className="text-sm text-[var(--text-muted)] mt-1">
-            红/橙/绿紧迫度分级 · 支持手动录入、子任务拆解与月度日历视图。
-          </p>
-        </div>
+      <PageHeader
+        eyebrow="Deadlines"
+        title="作业与 DDL"
+        subtitle="按紧迫度分级排序 · 支持手动录入、子任务拆解与月度日历视图。"
+        actions={
+          <>
+            <div className="wt-seg">
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                data-active={viewMode === 'list'}
+                className="wt-seg-item"
+              >
+                <List className="w-3.5 h-3.5" /> 列表
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('calendar')}
+                data-active={viewMode === 'calendar'}
+                className="wt-seg-item"
+              >
+                <Calendar className="w-3.5 h-3.5" /> 日历
+              </button>
+            </div>
 
-        <div className="flex items-center gap-2">
-          <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-0.5">
-            <button
-              type="button"
-              onClick={() => setViewMode('list')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium ${
-                viewMode === 'list'
-                  ? 'bg-indigo-600 text-white'
-                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]'
-              }`}
-            >
-              <List className="w-3.5 h-3.5" /> 列表
+            <button type="button" onClick={() => handleOpenCreate(null)} className="wt-btn-primary">
+              <Plus className="w-4 h-4" /> 新建作业
             </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('calendar')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium ${
-                viewMode === 'calendar'
-                  ? 'bg-indigo-600 text-white'
-                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]'
-              }`}
-            >
-              <Calendar className="w-3.5 h-3.5" /> 日历
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => handleOpenCreate(null)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700"
-          >
-            <Plus className="w-4 h-4" /> 新建作业
-          </button>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {/* Filters Toolbar */}
-      <div className="bento-card p-3 shrink-0 flex flex-wrap items-center gap-2.5">
-        <div className="inline-flex rounded-lg bg-[var(--bg-muted)] p-0.5 text-xs">
+      <div className="bento-card px-3 py-2.5 shrink-0 flex flex-wrap items-center gap-2">
+        <div className="wt-seg">
           {(
             [
               { id: 'all', label: '全部' },
@@ -272,11 +258,8 @@ export const DeadlinesPage: React.FC<DeadlinesPageProps> = ({
               key={item.id}
               type="button"
               onClick={() => setStatusFilter(item.id)}
-              className={`px-2.5 py-1 rounded-md font-medium ${
-                statusFilter === item.id
-                  ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm'
-                  : 'text-[var(--text-muted)]'
-              }`}
+              data-active={statusFilter === item.id}
+              className="wt-seg-item"
             >
               {item.label}
             </button>
@@ -286,7 +269,7 @@ export const DeadlinesPage: React.FC<DeadlinesPageProps> = ({
         <select
           value={sourceFilter}
           onChange={(e) => setSourceFilter(e.target.value as 'all' | TaskSource)}
-          className="px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs text-[var(--text-primary)]"
+          className="wt-input !w-auto !rounded-full !py-1.5"
         >
           <option value="all">全部来源</option>
           {Object.entries(SOURCE_LABELS).map(([key, label]) => (
@@ -299,7 +282,7 @@ export const DeadlinesPage: React.FC<DeadlinesPageProps> = ({
         <select
           value={courseFilter}
           onChange={(e) => setCourseFilter(e.target.value)}
-          className="px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs text-[var(--text-primary)]"
+          className="wt-input !w-auto !rounded-full !py-1.5"
         >
           <option value="all">全部课程</option>
           {courseOptions.map((c) => (
@@ -312,7 +295,7 @@ export const DeadlinesPage: React.FC<DeadlinesPageProps> = ({
         <select
           value={sortMode}
           onChange={(e) => setSortMode(e.target.value as SortMode)}
-          className="px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs text-[var(--text-primary)]"
+          className="wt-input !w-auto !rounded-full !py-1.5"
         >
           <option value="deadline">按截止时间排序</option>
           <option value="priority">按优先级排序</option>
@@ -320,37 +303,46 @@ export const DeadlinesPage: React.FC<DeadlinesPageProps> = ({
         </select>
 
         <div className="relative flex-1 min-w-[160px]">
-          <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="搜索作业标题或课程..."
-            className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="wt-input !rounded-full !py-1.5 pl-8"
           />
         </div>
       </div>
 
-      {undatedPendingCount > 0 && (
-        <div className="shrink-0 rounded-xl border border-dashed border-violet-300 bg-violet-50/80 dark:border-violet-500/50 dark:bg-violet-500/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs text-violet-800 dark:text-violet-200">
-            <AlertCircle className="w-4 h-4 shrink-0 text-violet-600 dark:text-violet-300" />
-            <span>
-              提醒：当前有 <strong>{undatedPendingCount}</strong> 项未设定截止时间的作业，建议核实或补充 DDL。
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setOnlyUndated((v) => !v)}
-            className="px-2.5 py-1 rounded-lg bg-white/80 dark:bg-slate-900/60 border border-violet-300 dark:border-violet-500/40 text-[11px] font-medium text-violet-700 dark:text-violet-200 hover:opacity-90"
+      <AnimatePresence initial={false}>
+        {undatedPendingCount > 0 && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            className="shrink-0 overflow-hidden"
           >
-            {onlyUndated ? '显示全部作业' : '仅看未定 DDL'}
-          </button>
-        </div>
-      )}
+            <div className="rounded-2xl border border-dashed border-lavender-300 bg-lavender-50/70 dark:border-lavender-500/40 dark:bg-lavender-500/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs text-lavender-800 dark:text-lavender-200">
+                <AlertCircle className="w-4 h-4 shrink-0 text-lavender-600 dark:text-lavender-300" />
+                <span>
+                  提醒：当前有 <strong>{undatedPendingCount}</strong> 项未设定截止时间的作业，建议核实或补充 DDL。
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOnlyUndated((v) => !v)}
+                className="wt-btn wt-btn-sm bg-[var(--bg-elevated)] border border-lavender-300 dark:border-lavender-500/40 text-lavender-700 dark:text-lavender-200 hover:border-lavender-400"
+              >
+                {onlyUndated ? '显示全部作业' : '仅看未定 DDL'}
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Independent Scrollable Content Area */}
-      <div className="flex-1 min-h-0 overflow-y-auto wt-scroll pr-1">
+      <div className="flex-1 min-h-0 overflow-y-auto wt-scroll pr-1 -mr-1">
         {viewMode === 'calendar' ? (
           <DeadlinesCalendar
             tasks={filteredTasks}
@@ -358,22 +350,24 @@ export const DeadlinesPage: React.FC<DeadlinesPageProps> = ({
             onCreateOnDate={(iso) => handleOpenCreate(iso)}
           />
         ) : filteredTasks.length === 0 ? (
-          <div className="bento-card p-12 text-center">
+          <div className="bento-card px-12 py-14 text-center">
             <VisualPlaceholder variant="empty" slot="empty-deadlines" />
-            <div className="text-sm font-medium text-[var(--text-primary)]">暂无符合条件的作业</div>
-            <p className="text-xs text-[var(--text-muted)] mt-1 mb-4">
+            <div className="wt-title text-lg">暂无符合条件的作业</div>
+            <p className="text-xs text-[var(--text-muted)] mt-1.5 mb-5">
               点击右上角「新建作业」录入 DDL，或开启本地同步服务从学习通自动同步。
             </p>
-            <button
-              type="button"
-              onClick={() => handleOpenCreate(null)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700"
-            >
+            <button type="button" onClick={() => handleOpenCreate(null)} className="wt-btn-primary">
               <Plus className="w-3.5 h-3.5" /> 立即新建
             </button>
           </div>
         ) : (
-          <div className="space-y-2.5">
+          <motion.div
+            variants={staggerParent}
+            initial="initial"
+            animate="animate"
+            className="space-y-2.5 pb-2"
+          >
+            <AnimatePresence initial={false}>
           {filteredTasks.map((task) => {
             const urgency = getTaskUrgency(task);
             const badge = URGENCY_BADGE[urgency];
@@ -383,81 +377,73 @@ export const DeadlinesPage: React.FC<DeadlinesPageProps> = ({
             const countdown = formatCountdown(task.dueAt, task.status);
             const isExpanded = Boolean(expandedTaskIds[task.id]);
             const doneSubtasks = task.subtasks.filter((s) => s.completed).length;
+            const isDone = task.status === 'done';
 
             return (
-              <div
+              <motion.div
                 key={task.id}
+                layout="position"
+                variants={staggerChild}
+                exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.2 } }}
                 data-polish-slot="task-card"
-                className={`bento-card p-4 space-y-3 ${
-                  isUndatedPending
-                    ? 'border-l-4 border-dashed border-l-violet-400 dark:border-l-violet-500'
-                    : ''
-                }`}
+                className={`group relative bento-card bento-card-hover pl-5 pr-4 py-4 overflow-hidden ${
+                  isUndatedPending ? '!border-dashed !border-lavender-300 dark:!border-lavender-500/50' : ''
+                } ${isDone ? 'opacity-70' : ''}`}
               >
+                <span
+                  className={`absolute left-0 top-4 bottom-4 w-[3px] rounded-r-full ${URGENCY_STRIPE[urgency]}`}
+                  aria-hidden="true"
+                />
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-start gap-3 min-w-0">
                     <button
                       type="button"
                       onClick={() => void onToggleTaskStatus(task.id)}
-                      className="mt-0.5 text-[var(--text-secondary)] hover:text-indigo-600 shrink-0"
-                      title={task.status === 'done' ? '标记为未完成' : '标记为已完成'}
+                      className="mt-0.5 shrink-0"
+                      title={isDone ? '标记为未完成' : '标记为已完成'}
                     >
-                      {task.status === 'done' ? (
-                        <CheckSquare className="w-5 h-5 text-emerald-500" />
-                      ) : (
-                        <Square className="w-5 h-5" />
-                      )}
+                      <DrawCheck checked={isDone} size={20} />
                     </button>
 
                     <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={`px-2 py-0.5 text-[11px] font-medium rounded-full ${badge.className}`}
-                        >
-                          {badge.label}
-                        </span>
-                        <span className="px-2 py-0.5 text-[11px] font-medium rounded-md bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
-                          {SOURCE_LABELS[task.source] ?? task.source}
-                        </span>
-                        {task.courseName && (
-                          <span className="px-2 py-0.5 text-[11px] rounded-md bg-[var(--bg-muted)] text-[var(--text-secondary)]">
-                            {task.courseName}
-                          </span>
-                        )}
-                        {task.status !== 'done' && (
-                          <span
-                            className={`px-2 py-0.5 text-[11px] font-medium rounded-md ${pBadge.className}`}
-                          >
-                            {pBadge.label}
-                          </span>
-                        )}
-                      </div>
-
                       <div
-                        className={`text-sm font-semibold mt-1.5 ${
-                          task.status === 'done'
-                            ? 'line-through text-[var(--text-muted)]'
-                            : 'text-[var(--text-primary)]'
+                        className={`text-[15px] font-medium leading-snug transition-colors ${
+                          isDone ? 'line-through text-[var(--text-muted)]' : 'text-[var(--text-primary)]'
                         }`}
                       >
                         {task.title}
                       </div>
 
+                      <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                        <span className={`wt-chip ${badge.className}`}>{badge.label}</span>
+                        <span className="wt-chip bg-clay-50 text-clay-700 dark:bg-clay-500/15 dark:text-clay-300">
+                          {SOURCE_LABELS[task.source] ?? task.source}
+                        </span>
+                        {task.courseName && <span className="wt-chip-neutral">{task.courseName}</span>}
+                        {!isDone && <span className={`wt-chip ${pBadge.className}`}>{pBadge.label}</span>}
+                      </div>
+
                       {task.description && (
-                        <p className="text-xs text-[var(--text-muted)] mt-1 whitespace-pre-line">
+                        <p className="text-xs leading-relaxed text-[var(--text-muted)] mt-2 whitespace-pre-line">
                           {task.description}
                         </p>
                       )}
                     </div>
                   </div>
 
-                  <div className="flex flex-col items-end gap-2 shrink-0">
+                  <div className="flex flex-col items-end gap-2.5 shrink-0">
                     <div className="text-right">
-                      <div className="text-xs font-semibold text-[var(--text-primary)]">
+                      <div
+                        className={`wt-title text-[15px] tabular-nums ${
+                          urgency === 'overdue' || urgency === 'urgent'
+                            ? 'text-brick-600 dark:text-brick-300'
+                            : ''
+                        }`}
+                      >
                         {countdown}
                       </div>
                       {task.dueAt && (
-                        <div className="text-[11px] text-[var(--text-muted)]">
+                        <div className="text-[11px] tabular-nums text-[var(--text-muted)] mt-0.5">
                           {new Date(task.dueAt).toLocaleString('zh-CN', {
                             month: '2-digit',
                             day: '2-digit',
@@ -468,12 +454,12 @@ export const DeadlinesPage: React.FC<DeadlinesPageProps> = ({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-0.5">
                       {isUndatedPending && (
                         <button
                           type="button"
                           onClick={() => handleOpenEdit(task)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-dashed border-violet-400 text-[11px] font-medium text-violet-700 dark:border-violet-500 dark:text-violet-300 hover:bg-violet-50 dark:hover:bg-violet-500/15"
+                          className="wt-btn wt-btn-sm border border-dashed border-lavender-400 text-lavender-700 dark:border-lavender-500 dark:text-lavender-300 hover:bg-lavender-50 dark:hover:bg-lavender-500/15 mr-1"
                           title="为此任务补充截止时间"
                         >
                           <Clock className="w-3 h-3" /> 补充 DDL
@@ -482,14 +468,16 @@ export const DeadlinesPage: React.FC<DeadlinesPageProps> = ({
                       <button
                         type="button"
                         onClick={() => toggleExpand(task.id)}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                        className="wt-btn wt-btn-sm text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
                         title="展开子任务"
                       >
-                        {isExpanded ? (
-                          <ChevronDown className="w-3.5 h-3.5" />
-                        ) : (
+                        <motion.span
+                          animate={{ rotate: isExpanded ? 90 : 0 }}
+                          transition={{ duration: 0.3, ease: EASE_GENTLE }}
+                          className="inline-flex"
+                        >
                           <ChevronRight className="w-3.5 h-3.5" />
-                        )}
+                        </motion.span>
                         子任务 {doneSubtasks}/{task.subtasks.length}
                       </button>
 
@@ -497,7 +485,7 @@ export const DeadlinesPage: React.FC<DeadlinesPageProps> = ({
                         <button
                           type="button"
                           onClick={() => onOpenExternal(task.url!)}
-                          className="p-1.5 rounded-lg border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                          className="wt-icon-btn"
                           title="打开原页面"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
@@ -507,7 +495,7 @@ export const DeadlinesPage: React.FC<DeadlinesPageProps> = ({
                       <button
                         type="button"
                         onClick={() => handleOpenEdit(task)}
-                        className="p-1.5 rounded-lg border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                        className="wt-icon-btn"
                         title="编辑"
                       >
                         <Pencil className="w-3.5 h-3.5" />
@@ -520,7 +508,7 @@ export const DeadlinesPage: React.FC<DeadlinesPageProps> = ({
                             void onDeleteTask(task.id);
                           }
                         }}
-                        className="p-1.5 rounded-lg border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-rose-500 hover:bg-[var(--bg-muted)]"
+                        className="wt-icon-btn hover:!text-brick-500"
                         title="删除"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -529,25 +517,30 @@ export const DeadlinesPage: React.FC<DeadlinesPageProps> = ({
                   </div>
                 </div>
 
-                {isExpanded && (
-                  <div className="pt-3 border-t border-[var(--border-subtle)] pl-8 space-y-2">
+                <AnimatePresence initial={false}>
+                  {isExpanded && (
+                    <motion.div
+                      key="subtasks"
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      transition={{ duration: 0.35, ease: EASE_GENTLE }}
+                      className="overflow-hidden"
+                    >
+                  <div className="mt-3.5 pt-3.5 border-t border-[var(--border-subtle)] pl-8 space-y-2.5">
                     {task.subtasks.length > 0 && (
-                      <ul className="space-y-1.5">
+                      <ul className="space-y-1">
                         {task.subtasks.map((sub) => (
                           <li
                             key={sub.id}
-                            className="flex items-center justify-between gap-2 text-xs"
+                            className="group/sub flex items-center justify-between gap-2 text-xs rounded-lg px-1.5 py-1 -mx-1.5 hover:bg-[var(--bg-muted)]/50"
                           >
                             <button
                               type="button"
                               onClick={() => void onToggleSubtask(sub.id)}
-                              className="flex items-center gap-2 text-left min-w-0"
+                              className="flex items-center gap-2.5 text-left min-w-0"
                             >
-                              {sub.completed ? (
-                                <CheckSquare className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                              ) : (
-                                <Square className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
-                              )}
+                              <DrawCheck checked={sub.completed} size={15} />
                               <span
                                 className={
                                   sub.completed
@@ -562,7 +555,7 @@ export const DeadlinesPage: React.FC<DeadlinesPageProps> = ({
                             <button
                               type="button"
                               onClick={() => void onDeleteSubtask(sub.id)}
-                              className="p-1 text-[var(--text-muted)] hover:text-rose-500"
+                              className="p-1 text-[var(--text-muted)] hover:text-brick-500 opacity-0 group-hover/sub:opacity-100 transition-opacity"
                               title="删除子任务"
                             >
                               <Trash2 className="w-3 h-3" />
@@ -586,22 +579,25 @@ export const DeadlinesPage: React.FC<DeadlinesPageProps> = ({
                           }
                         }}
                         placeholder="添加子任务，回车确认..."
-                        className="flex-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        className="wt-input flex-1 !py-1.5"
                       />
                       <button
                         type="button"
                         onClick={() => void handleAddSubtaskSubmit(task.id)}
-                        className="px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                        className="wt-btn-secondary wt-btn-sm"
                       >
                         添加
                       </button>
                     </div>
                   </div>
-                )}
-              </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </motion.div>
             );
           })}
-          </div>
+            </AnimatePresence>
+          </motion.div>
         )}
       </div>
 
@@ -615,4 +611,14 @@ export const DeadlinesPage: React.FC<DeadlinesPageProps> = ({
       />
     </div>
   );
+};
+
+const URGENCY_STRIPE: Record<TaskUrgency, string> = {
+  overdue: 'bg-brick-500',
+  urgent: 'bg-brick-500',
+  soon: 'bg-ochre-500',
+  upcoming: 'bg-mist-500',
+  normal: 'bg-sage-500',
+  none: 'bg-lavender-400',
+  done: 'bg-ink-300 dark:bg-ink-600',
 };

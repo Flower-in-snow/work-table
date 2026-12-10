@@ -136,8 +136,8 @@ export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({
               <div
                 className={`p-2.5 rounded-xl ${
                   syncState?.running
-                    ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300'
-                    : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                    ? 'bg-sage-50 text-sage-600 dark:bg-sage-500/15 dark:text-sage-300'
+                    : 'bg-ink-100 text-ink-500 dark:bg-ink-800 dark:text-ink-400'
                 }`}
               >
                 <Server className="w-5 h-5" />
@@ -150,8 +150,8 @@ export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({
                   <span
                     className={`px-2 py-0.5 text-xs font-medium rounded-full ${
                       syncState?.running
-                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
-                        : 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
+                        ? 'bg-sage-100 text-sage-700 dark:bg-sage-500/20 dark:text-sage-300'
+                        : 'bg-ink-200 text-ink-700 dark:bg-ink-700 dark:text-ink-300'
                     }`}
                   >
                     {syncState?.running ? '运行中' : '已关闭'}
@@ -172,7 +172,7 @@ export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({
           </div>
 
           {syncState?.lastError && (
-            <div className="text-xs text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 px-3 py-2 rounded-lg">
+            <div className="text-xs text-brick-600 dark:text-brick-400 bg-brick-50 dark:bg-brick-500/10 px-3 py-2 rounded-lg">
               {syncState.lastError}
             </div>
           )}
@@ -192,17 +192,17 @@ export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({
                 max={65535}
                 value={portInput}
                 onChange={(e) => setPortInput(e.target.value)}
-                className="w-28 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-28 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-clay-500"
               />
               <button
                 type="submit"
                 disabled={savingPort}
-                className="px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700 disabled:opacity-50 transition-colors"
+                className="px-3.5 py-2 rounded-xl bg-clay-600 text-white text-xs font-medium hover:bg-clay-700 disabled:opacity-50 transition-colors"
               >
                 {savingPort ? '应用中...' : '应用端口'}
               </button>
             </div>
-            {portError && <p className="text-xs text-rose-500">{portError}</p>}
+            {portError && <p className="text-xs text-brick-500">{portError}</p>}
           </form>
 
           {/* Local Token */}
@@ -230,7 +230,7 @@ export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({
               >
                 {copied ? (
                   <>
-                    <Check className="w-3.5 h-3.5 text-emerald-500" /> 已复制
+                    <Check className="w-3.5 h-3.5 text-sage-500" /> 已复制
                   </>
                 ) : (
                   <>
@@ -253,7 +253,7 @@ export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({
         {/* Platform Adapters */}
         <div className="bento-card p-4 space-y-2.5">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-indigo-500" />
+            <ShieldCheck className="w-4 h-4 text-clay-500" />
             <div>
               <h2 className="text-sm font-semibold text-[var(--text-primary)]">
                 平台适配器开关
@@ -324,7 +324,7 @@ export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({
                   <span className="px-2 py-0.5 rounded-md bg-[var(--bg-muted)] font-mono text-[11px] text-[var(--text-secondary)] shrink-0">
                     {log.eventType}
                   </span>
-                  <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300 text-[11px] shrink-0">
+                  <span className="px-2 py-0.5 rounded-md bg-clay-50 text-clay-700 dark:bg-clay-500/15 dark:text-clay-300 text-[11px] shrink-0">
                     {log.source}
                   </span>
                   <span className="text-[var(--text-primary)] truncate">{log.summary}</span>
@@ -350,7 +350,7 @@ export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({
               （关闭窗口自动缩入系统托盘）
             </p>
             {backupNotice && (
-              <p className="text-xs text-emerald-600 dark:text-emerald-400">{backupNotice}</p>
+              <p className="text-xs text-sage-600 dark:text-sage-400">{backupNotice}</p>
             )}
           </div>
 
@@ -372,7 +372,7 @@ export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({
             <button
               type="button"
               onClick={() => void handleExport()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 text-xs font-medium hover:opacity-90"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-ink-900 text-white dark:bg-ink-100 dark:text-ink-900 text-xs font-medium hover:opacity-90"
             >
               <Download className="w-3.5 h-3.5" /> 导出 JSON 备份
             </button>

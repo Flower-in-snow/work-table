@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { getTaskUrgency, type Task, type TaskUrgency } from '@workingtable/shared';
+import { EASE_GENTLE } from './Motion.js';
 
 interface DeadlinesCalendarProps {
   tasks: Task[];
@@ -11,13 +13,13 @@ interface DeadlinesCalendarProps {
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
 
 const CHIP_STYLES: Record<TaskUrgency, string> = {
-  overdue: 'bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-200',
-  urgent: 'bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-200',
-  soon: 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200',
-  upcoming: 'bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-200',
-  normal: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200',
-  none: 'bg-violet-100 text-violet-800 dark:bg-violet-500/20 dark:text-violet-200',
-  done: 'bg-slate-100 text-slate-400 line-through dark:bg-slate-800 dark:text-slate-500',
+  overdue: 'bg-brick-100 text-brick-800 dark:bg-brick-500/20 dark:text-brick-200',
+  urgent: 'bg-brick-100 text-brick-800 dark:bg-brick-500/20 dark:text-brick-200',
+  soon: 'bg-ochre-100 text-ochre-800 dark:bg-ochre-500/20 dark:text-ochre-200',
+  upcoming: 'bg-mist-100 text-mist-800 dark:bg-mist-500/20 dark:text-mist-200',
+  normal: 'bg-sage-100 text-sage-800 dark:bg-sage-500/20 dark:text-sage-200',
+  none: 'bg-lavender-100 text-lavender-800 dark:bg-lavender-500/20 dark:text-lavender-200',
+  done: 'bg-ink-100 text-ink-400 line-through dark:bg-ink-800 dark:text-ink-500',
 };
 
 function toDateKey(date: Date): string {
@@ -36,6 +38,7 @@ export const DeadlinesCalendar: React.FC<DeadlinesCalendarProps> = ({
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
   });
+  const [direction, setDirection] = useState(0);
 
   const year = cursor.getFullYear();
   const month = cursor.getMonth();
@@ -73,6 +76,7 @@ export const DeadlinesCalendar: React.FC<DeadlinesCalendarProps> = ({
   }, [tasks, year, month]);
 
   const shiftMonth = (delta: number) => {
+    setDirection(delta);
     setCursor(new Date(year, month + delta, 1));
   };
 
@@ -82,119 +86,129 @@ export const DeadlinesCalendar: React.FC<DeadlinesCalendarProps> = ({
   };
 
   return (
-    <div data-polish-slot="deadlines-calendar" className="space-y-4">
-      <div className="bento-card p-4">
+    <div data-polish-slot="deadlines-calendar" className="space-y-4 pb-2">
+      <div className="bento-card p-5 overflow-hidden">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-base font-semibold text-[var(--text-primary)]">
-            {year} 年 {month + 1} 月
-          </h2>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => shiftMonth(-1)}
-              className="p-1.5 rounded-lg border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
-              title="上个月"
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.h2
+              key={`${year}-${month}`}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.25 }}
+              className="wt-title text-xl"
             >
+              {year} 年 <span className="text-[var(--accent)]">{month + 1}</span> 月
+            </motion.h2>
+          </AnimatePresence>
+          <div className="flex items-center gap-1">
+            <button type="button" onClick={() => shiftMonth(-1)} className="wt-icon-btn" title="上个月">
               <ChevronLeft className="w-4 h-4" />
             </button>
             <button
               type="button"
               onClick={() => {
                 const now = new Date();
-                setCursor(new Date(now.getFullYear(), now.getMonth(), 1));
+                const target = new Date(now.getFullYear(), now.getMonth(), 1);
+                setDirection(target > cursor ? 1 : -1);
+                setCursor(target);
               }}
-              className="px-3 py-1 rounded-lg border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+              className="wt-btn-secondary wt-btn-sm"
             >
               今天
             </button>
-            <button
-              type="button"
-              onClick={() => shiftMonth(1)}
-              className="p-1.5 rounded-lg border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
-              title="下个月"
-            >
+            <button type="button" onClick={() => shiftMonth(1)} className="wt-icon-btn" title="下个月">
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-7 gap-px bg-[var(--border-subtle)] rounded-xl overflow-hidden border border-[var(--border-subtle)]">
+        <div className="grid grid-cols-7 mb-1.5">
           {WEEKDAYS.map((day) => (
-            <div
-              key={day}
-              className="bg-[var(--bg-muted)] py-2 text-center text-xs font-medium text-[var(--text-muted)]"
-            >
+            <div key={day} className="py-1.5 text-center text-[11px] font-medium text-[var(--text-muted)]">
               周{day}
             </div>
           ))}
-
-          {cells.map((cellDate) => {
-            const key = toDateKey(cellDate);
-            const inCurrentMonth = cellDate.getMonth() === month;
-            const isToday = key === todayKey;
-            const dayTasks = tasksByDate.get(key) ?? [];
-
-            return (
-              <div
-                key={key}
-                className={`min-h-[100px] bg-[var(--bg-card)] p-1.5 flex flex-col gap-1 ${
-                  inCurrentMonth ? '' : 'opacity-45'
-                }`}
-              >
-                <div className="flex items-center justify-between px-1">
-                  <span
-                    className={`text-xs font-medium w-6 h-6 flex items-center justify-center rounded-full ${
-                      isToday
-                        ? 'bg-indigo-600 text-white'
-                        : 'text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    {cellDate.getDate()}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleQuickCreate(cellDate)}
-                    className="p-0.5 rounded text-[var(--text-muted)] hover:text-indigo-600 hover:bg-[var(--bg-muted)]"
-                    title="在此日期新建任务"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                <div className="space-y-1 overflow-y-auto max-h-20">
-                  {dayTasks.map((task) => {
-                    const urgency = getTaskUrgency(task);
-                    return (
-                      <button
-                        key={task.id}
-                        type="button"
-                        onClick={() => onSelectTask(task)}
-                        className={`w-full text-left px-1.5 py-0.5 rounded text-[11px] font-medium truncate ${CHIP_STYLES[urgency]}`}
-                        title={`${task.title}${task.courseName ? ` (${task.courseName})` : ''}`}
-                      >
-                        {task.title}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
         </div>
+
+        <AnimatePresence mode="popLayout" initial={false} custom={direction}>
+          <motion.div
+            key={`${year}-${month}`}
+            custom={direction}
+            initial={{ opacity: 0, x: direction * 36 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: direction * -36 }}
+            transition={{ duration: 0.4, ease: EASE_GENTLE }}
+            className="grid grid-cols-7 gap-1.5"
+          >
+            {cells.map((cellDate) => {
+              const key = toDateKey(cellDate);
+              const inCurrentMonth = cellDate.getMonth() === month;
+              const isToday = key === todayKey;
+              const dayTasks = tasksByDate.get(key) ?? [];
+
+              return (
+                <div
+                  key={key}
+                  className={`group min-h-[96px] rounded-xl p-1.5 flex flex-col gap-1 transition-colors ${
+                    isToday
+                      ? 'bg-[var(--accent-soft)] ring-1 ring-[var(--accent)]/40'
+                      : 'bg-[var(--bg-elevated)] hover:bg-[var(--bg-muted)]/60'
+                  } ${inCurrentMonth ? '' : 'opacity-40'}`}
+                >
+                  <div className="flex items-center justify-between px-0.5">
+                    <span
+                      className={`text-xs w-6 h-6 flex items-center justify-center rounded-full tabular-nums ${
+                        isToday
+                          ? 'bg-[var(--accent-strong)] text-[#fffaf5] font-semibold'
+                          : 'text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {cellDate.getDate()}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleQuickCreate(cellDate)}
+                      className="p-0.5 rounded-full text-[var(--text-muted)] opacity-0 group-hover:opacity-100 hover:text-[var(--accent)] hover:bg-[var(--bg-card)] transition-opacity"
+                      title="在此日期新建任务"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="space-y-1 overflow-y-auto max-h-20 wt-scroll">
+                    {dayTasks.map((task) => {
+                      const urgency = getTaskUrgency(task);
+                      return (
+                        <button
+                          key={task.id}
+                          type="button"
+                          onClick={() => onSelectTask(task)}
+                          className={`w-full text-left px-1.5 py-0.5 rounded-md text-[11px] font-medium truncate transition-transform hover:-translate-y-px ${CHIP_STYLES[urgency]}`}
+                          title={`${task.title}${task.courseName ? ` (${task.courseName})` : ''}`}
+                        >
+                          {task.title}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </motion.div>
+        </AnimatePresence>
       </div>
 
       {undatedTasks.length > 0 && (
-        <div className="bento-card p-4 space-y-2">
-          <div className="text-xs font-semibold text-[var(--text-secondary)]">
-            无截止时间任务 ({undatedTasks.length})
-          </div>
+        <div className="bento-card p-5 space-y-2.5">
+          <div className="wt-title text-[15px]">无截止时间任务 ({undatedTasks.length})</div>
           <div className="flex flex-wrap gap-2">
             {undatedTasks.map((task) => (
               <button
                 key={task.id}
                 type="button"
                 onClick={() => onSelectTask(task)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-medium ${CHIP_STYLES[getTaskUrgency(task)]}`}
+                className={`px-3 py-1 rounded-full text-xs font-medium ${CHIP_STYLES[getTaskUrgency(task)]}`}
               >
                 {task.title}
               </button>

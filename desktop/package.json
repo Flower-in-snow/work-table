@@ -16,13 +16,18 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fontsource/inter": "^5.3.1",
+    "@fontsource/noto-serif-sc": "^5.3.2",
+    "@fontsource/source-serif-4": "^5.3.2",
     "@workingtable/shared": "*",
     "lucide-react": "^0.487.0",
+    "motion": "^15.0.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "sql.js": "^1.13.0"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
     "@types/node": "^22.13.10",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
@@ -33,6 +38,7 @@
     "cross-env": "^7.0.3",
     "electron": "^35.0.0",
     "esbuild": "^0.25.0",
+    "png-to-ico": "^3.0.2",
     "postcss": "^8.5.3",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.8.2",
