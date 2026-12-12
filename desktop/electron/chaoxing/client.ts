@@ -1,13 +1,22 @@
 import {
   CHAOXING_DEFAULT_TRANSFER_KEY,
+  computePriorityFromDueAt,
+  describeChaoxingUnexpectedPage,
   extractChaoxingTransferKey,
   extractChaoxingWorkListCandidates,
   extractHtmlRedirectUrl,
   getChaoxingCourseKey,
+  isChaoxingAntiSpiderResponse,
+  isChaoxingLoginHtml,
+  isChaoxingLoginUrl,
+  isSafeChaoxingUrl,
   isValidChaoxingWorkListHtml,
   parseChaoxingCourseListHtml,
+  parseChaoxingWorkDetailHtml,
   parseChaoxingWorkListHtml,
+  stripHtmlTags,
   type ChaoxingCourseSummary,
+  type ChaoxingCourseSyncErrorCode,
   type ChaoxingCourseSyncItemResult,
   type ChaoxingDesktopSyncProgress,
   type ChaoxingLoginTestResult,
@@ -20,12 +29,17 @@ import type { ChaoxingCredentials } from './vault.js';
 const DESKTOP_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 
+const RATE_LIMIT_ERROR_MESSAGE =
+  '触发学习通安全验证或访问过于频繁，请稍等几分钟或在浏览器打开学习通完成验证后重试';
+
 export type FetchLike = typeof fetch;
 
 export interface ChaoxingDesktopClientOptions {
   fetchFn?: FetchLike;
   delayFn?: (ms: number) => Promise<void>;
   throttleMs?: number;
+  throttleJitterMs?: number;
+  maxDetailProbes?: number;
 }
 
 interface ManagedResponse {
@@ -36,18 +50,41 @@ interface ManagedResponse {
   text: () => Promise<string>;
 }
 
+interface SingleCourseFetchResult {
+  items: ExternalTaskInput[];
+  workListUrl?: string;
+  error?: string;
+  errorCode?: ChaoxingCourseSyncErrorCode;
+  expired?: boolean;
+  rateLimited?: boolean;
+}
+
 function defaultDelay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function isPassportLoginUrl(rawUrl: string): boolean {
-  return /passport2\.chaoxing\.com\/(?:login|newlogin|mlogin)/i.test(rawUrl);
+function sanitizeUrlForLog(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return rawUrl.split('?')[0] ?? rawUrl;
+  }
 }
 
-function looksLikeLoginPageHtml(html: string): boolean {
-  return (
-    /<title>\s*用户登录\s*<\/title>/i.test(html) ||
-    /passport2\.chaoxing\.com\/fanyalogin/i.test(html)
+function logUnexpectedChaoxingPage(
+  stage: string,
+  courseName: string,
+  rawUrl: string,
+  status: number,
+  html: string
+): void {
+  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const title = titleMatch ? stripHtmlTags(titleMatch[1]).slice(0, 60) : '(none)';
+  console.warn(
+    `[ChaoxingClient] Unexpected page at ${stage} (${courseName}): status=${status} url=${sanitizeUrlForLog(
+      rawUrl
+    )} title="${title}" len=${html.length}`
   );
 }
 
@@ -55,12 +92,22 @@ export class ChaoxingDesktopClient {
   private readonly fetchFn: FetchLike;
   private readonly delayFn: (ms: number) => Promise<void>;
   private readonly throttleMs: number;
+  private readonly throttleJitterMs: number;
+  private readonly maxDetailProbes: number;
   private readonly jar = new SimpleCookieJar();
 
   constructor(options: ChaoxingDesktopClientOptions = {}) {
     this.fetchFn = options.fetchFn ?? fetch;
     this.delayFn = options.delayFn ?? defaultDelay;
-    this.throttleMs = options.throttleMs ?? 400;
+    this.throttleMs = options.throttleMs ?? 900;
+    this.throttleJitterMs = options.throttleJitterMs ?? (this.throttleMs > 0 ? 400 : 0);
+    this.maxDetailProbes = options.maxDetailProbes ?? 8;
+  }
+
+  private nextThrottleDelayMs(): number {
+    if (this.throttleMs <= 0) return 0;
+    if (this.throttleJitterMs <= 0) return this.throttleMs;
+    return this.throttleMs + Math.floor(Math.random() * this.throttleJitterMs);
   }
 
   clearSession(): void {
@@ -274,21 +321,32 @@ export class ChaoxingDesktopClient {
       for (const run of attempts) {
         try {
           const res = await run();
-          if (isPassportLoginUrl(res.url)) {
+          if (isChaoxingLoginUrl(res.url)) {
             sessionExpired = true;
             break;
           }
+          if (res.status === 429) {
+            this.jar.clear();
+            throw new Error(RATE_LIMIT_ERROR_MESSAGE);
+          }
           if (!res.ok) continue;
           const html = await res.text();
-          if (looksLikeLoginPageHtml(html)) {
+          if (isChaoxingLoginHtml(html)) {
             sessionExpired = true;
             break;
+          }
+          if (isChaoxingAntiSpiderResponse(res.url, html, res.status)) {
+            this.jar.clear();
+            throw new Error(RATE_LIMIT_ERROR_MESSAGE);
           }
           const courses = parseChaoxingCourseListHtml(html, res.url);
           if (courses.length > 0) {
             return courses;
           }
-        } catch {
+        } catch (err) {
+          if (err instanceof Error && err.message === RATE_LIMIT_ERROR_MESSAGE) {
+            throw err;
+          }
           // Try next endpoint
         }
       }
@@ -312,7 +370,7 @@ export class ChaoxingDesktopClient {
 
   private async fetchSingleCourseWorksOnce(
     course: ChaoxingCourseSummary
-  ): Promise<{ items: ExternalTaskInput[]; error?: string; expired?: boolean }> {
+  ): Promise<SingleCourseFetchResult> {
     let currentUrl = course.courseUrl;
     let courseHtml = '';
     let courseBaseUrl = currentUrl;
@@ -325,24 +383,74 @@ export class ChaoxingDesktopClient {
         },
       });
 
-      if (isPassportLoginUrl(courseRes.url)) {
-        return { items: [], error: '学习通登录态已过期', expired: true };
+      if (isChaoxingLoginUrl(courseRes.url)) {
+        return {
+          items: [],
+          error: '学习通登录态已过期',
+          errorCode: 'expired',
+          expired: true,
+        };
+      }
+      if (courseRes.status === 429) {
+        return {
+          items: [],
+          error: RATE_LIMIT_ERROR_MESSAGE,
+          errorCode: 'rate_limited',
+          rateLimited: true,
+        };
       }
       if (!courseRes.ok) {
-        return { items: [], error: `进入课程失败 (HTTP ${courseRes.status})` };
+        return {
+          items: [],
+          error: `进入课程失败 (HTTP ${courseRes.status})`,
+          errorCode: 'http_error',
+        };
       }
 
       courseHtml = await courseRes.text();
       courseBaseUrl = courseRes.url || currentUrl;
 
-      if (looksLikeLoginPageHtml(courseHtml)) {
-        return { items: [], error: '学习通登录态已过期', expired: true };
+      if (isChaoxingLoginHtml(courseHtml)) {
+        return {
+          items: [],
+          error: '学习通登录态已过期',
+          errorCode: 'expired',
+          expired: true,
+        };
+      }
+      if (isChaoxingAntiSpiderResponse(courseBaseUrl, courseHtml, courseRes.status)) {
+        logUnexpectedChaoxingPage(
+          'course-antispider',
+          course.courseName,
+          courseBaseUrl,
+          courseRes.status,
+          courseHtml
+        );
+        return {
+          items: [],
+          error: RATE_LIMIT_ERROR_MESSAGE,
+          errorCode: 'rate_limited',
+          rateLimited: true,
+        };
       }
 
       const htmlRedirect = extractHtmlRedirectUrl(courseHtml, courseBaseUrl);
       if (htmlRedirect && htmlRedirect !== currentUrl) {
-        if (isPassportLoginUrl(htmlRedirect)) {
-          return { items: [], error: '学习通登录态已过期', expired: true };
+        if (isChaoxingLoginUrl(htmlRedirect)) {
+          return {
+            items: [],
+            error: '学习通登录态已过期',
+            errorCode: 'expired',
+            expired: true,
+          };
+        }
+        if (isChaoxingAntiSpiderResponse(htmlRedirect, '')) {
+          return {
+            items: [],
+            error: RATE_LIMIT_ERROR_MESSAGE,
+            errorCode: 'rate_limited',
+            rateLimited: true,
+          };
         }
         currentUrl = htmlRedirect;
         continue;
@@ -357,49 +465,201 @@ export class ChaoxingDesktopClient {
     });
 
     if (candidates.length === 0) {
-      return { items: [], error: '未找到作业列表入口（可能无作业模块）' };
+      return {
+        items: [],
+        error: '未找到作业列表入口（可能无作业模块）',
+        errorCode: 'no_work_module',
+      };
     }
 
+    const hasSignedCandidate = candidates.some((u) => /[?&]enc=/i.test(u));
     let lastFailure = '作业列表页面无法识别';
+    let lastErrorCode: ChaoxingCourseSyncErrorCode = 'invalid_page';
+
     for (const workListUrl of candidates) {
       try {
-        const workRes = await this.fetchWithCookies(workListUrl, {
-          method: 'GET',
-          headers: {
-            Referer: courseBaseUrl,
-          },
-        });
+        let targetWorkUrl = workListUrl;
+        for (let hop = 0; hop < 3; hop += 1) {
+          const workRes = await this.fetchWithCookies(targetWorkUrl, {
+            method: 'GET',
+            headers: {
+              Referer: courseBaseUrl,
+            },
+          });
 
-        if (isPassportLoginUrl(workRes.url)) {
-          return { items: [], error: '学习通登录态已过期', expired: true };
-        }
-        if (!workRes.ok) {
-          lastFailure = `HTTP ${workRes.status}`;
-          continue;
-        }
+          if (isChaoxingLoginUrl(workRes.url)) {
+            return {
+              items: [],
+              error: '学习通登录态已过期',
+              errorCode: 'expired',
+              expired: true,
+            };
+          }
+          if (workRes.status === 429) {
+            return {
+              items: [],
+              error: RATE_LIMIT_ERROR_MESSAGE,
+              errorCode: 'rate_limited',
+              rateLimited: true,
+            };
+          }
+          if (!workRes.ok) {
+            lastFailure = `HTTP ${workRes.status}`;
+            lastErrorCode = 'http_error';
+            break;
+          }
 
-        const workHtml = await workRes.text();
-        if (looksLikeLoginPageHtml(workHtml)) {
-          return { items: [], error: '学习通登录态已过期', expired: true };
-        }
-        if (!isValidChaoxingWorkListHtml(workHtml)) {
-          lastFailure = '返回页面非有效作业列表';
-          continue;
-        }
+          const workHtml = await workRes.text();
+          const workBaseUrl = workRes.url || targetWorkUrl;
 
-        const items = parseChaoxingWorkListHtml(
-          workHtml,
-          course.courseName,
-          course.courseId,
-          workRes.url || workListUrl
-        );
-        return { items };
+          if (isValidChaoxingWorkListHtml(workHtml)) {
+            const items = parseChaoxingWorkListHtml(
+              workHtml,
+              course.courseName,
+              course.courseId,
+              workBaseUrl
+            );
+            return { items, workListUrl: workBaseUrl };
+          }
+
+          if (isChaoxingLoginHtml(workHtml)) {
+            return {
+              items: [],
+              error: '学习通登录态已过期',
+              errorCode: 'expired',
+              expired: true,
+            };
+          }
+          if (isChaoxingAntiSpiderResponse(workBaseUrl, workHtml, workRes.status)) {
+            logUnexpectedChaoxingPage(
+              'work-antispider',
+              course.courseName,
+              workBaseUrl,
+              workRes.status,
+              workHtml
+            );
+            return {
+              items: [],
+              error: RATE_LIMIT_ERROR_MESSAGE,
+              errorCode: 'rate_limited',
+              rateLimited: true,
+            };
+          }
+
+          const htmlRedirect = extractHtmlRedirectUrl(workHtml, workBaseUrl);
+          if (htmlRedirect && htmlRedirect !== targetWorkUrl) {
+            if (isChaoxingLoginUrl(htmlRedirect)) {
+              return {
+                items: [],
+                error: '学习通登录态已过期',
+                errorCode: 'expired',
+                expired: true,
+              };
+            }
+            if (isChaoxingAntiSpiderResponse(htmlRedirect, '')) {
+              return {
+                items: [],
+                error: RATE_LIMIT_ERROR_MESSAGE,
+                errorCode: 'rate_limited',
+                rateLimited: true,
+              };
+            }
+            targetWorkUrl = htmlRedirect;
+            continue;
+          }
+
+          logUnexpectedChaoxingPage(
+            'work-invalid',
+            course.courseName,
+            workBaseUrl,
+            workRes.status,
+            workHtml
+          );
+          const detail = describeChaoxingUnexpectedPage(workBaseUrl, workHtml);
+          lastFailure =
+            !hasSignedCandidate && detail === '返回页面非有效作业列表'
+              ? '返回页面非有效作业列表（课程页未提取到 workEnc）'
+              : detail;
+          lastErrorCode = 'invalid_page';
+          break;
+        }
       } catch (err) {
         lastFailure = err instanceof Error ? err.message : '网络请求异常';
+        lastErrorCode = 'network';
       }
     }
 
-    return { items: [], error: `获取作业列表失败 (${lastFailure})` };
+    return {
+      items: [],
+      error: `获取作业列表失败 (${lastFailure})`,
+      errorCode: lastErrorCode,
+    };
+  }
+
+  private async enrichUndatedTodoTask(
+    item: ExternalTaskInput,
+    referer: string
+  ): Promise<{ stopProbing?: boolean }> {
+    if (!item.url || !isSafeChaoxingUrl(item.url)) {
+      return {};
+    }
+
+    let targetUrl = item.url;
+    for (let hop = 0; hop < 3; hop += 1) {
+      try {
+        const res = await this.fetchWithCookies(targetUrl, {
+          method: 'GET',
+          headers: { Referer: referer },
+        });
+        if (isChaoxingLoginUrl(res.url)) {
+          return { stopProbing: true };
+        }
+        if (res.status === 429) {
+          return { stopProbing: true };
+        }
+        if (!res.ok) {
+          return {};
+        }
+
+        const html = await res.text();
+        const finalUrl = res.url || targetUrl;
+        if (isChaoxingLoginHtml(html)) {
+          return { stopProbing: true };
+        }
+        if (isChaoxingAntiSpiderResponse(finalUrl, html, res.status)) {
+          return { stopProbing: true };
+        }
+
+        const detail = parseChaoxingWorkDetailHtml(html);
+        if (detail.dueAt || detail.expired) {
+          if (detail.dueAt) {
+            item.dueAt = detail.dueAt;
+            item.priority = computePriorityFromDueAt(detail.dueAt) ?? item.priority ?? 'low';
+          }
+          if (detail.expired) {
+            item.expired = true;
+          }
+          return {};
+        }
+
+        // Only follow genuine short redirect stubs on detail pages
+        if (html.length < 6000) {
+          const redirect = extractHtmlRedirectUrl(html, finalUrl);
+          if (redirect && redirect !== targetUrl && isSafeChaoxingUrl(redirect)) {
+            if (isChaoxingLoginUrl(redirect) || isChaoxingAntiSpiderResponse(redirect, '')) {
+              return { stopProbing: true };
+            }
+            targetUrl = redirect;
+            continue;
+          }
+        }
+        return {};
+      } catch {
+        return {};
+      }
+    }
+
+    return {};
   }
 
   async syncCourses(
@@ -409,6 +669,8 @@ export class ChaoxingDesktopClient {
   ): Promise<{
     items: ExternalTaskInput[];
     courseResults: ChaoxingCourseSyncItemResult[];
+    abortedByRateLimit?: boolean;
+    rateLimitMessage?: string;
   }> {
     onProgress?.({
       phase: 'logging_in',
@@ -417,9 +679,16 @@ export class ChaoxingDesktopClient {
       message: '正在校验学习通会话...',
     });
 
+    const reusedExistingSession = this.jar.hasChaoxingAuthCookies();
     await this.ensureLoggedIn(credentials);
 
+    let sessionRefreshedThisRun = !reusedExistingSession;
+    let reloginAttempts = 0;
+    let abortedByRateLimit = false;
+    let rateLimitMessage: string | undefined;
+
     const allTasks: ExternalTaskInput[] = [];
+    const itemRefererMap = new WeakMap<ExternalTaskInput, string>();
     const courseResults: ChaoxingCourseSyncItemResult[] = [];
 
     for (let i = 0; i < courses.length; i += 1) {
@@ -433,25 +702,129 @@ export class ChaoxingDesktopClient {
       });
 
       let result = await this.fetchSingleCourseWorksOnce(course);
-      if (result.expired) {
+      const shouldRetryWithFreshLogin =
+        (Boolean(result.expired) && reloginAttempts < 2) ||
+        (result.errorCode === 'invalid_page' && !sessionRefreshedThisRun && reloginAttempts < 1);
+
+      let abortAfterReloginFailure = false;
+      if (shouldRetryWithFreshLogin) {
+        reloginAttempts += 1;
+        sessionRefreshedThisRun = true;
+        onProgress?.({
+          phase: 'logging_in',
+          current: i + 1,
+          total: courses.length,
+          courseName: course.courseName,
+          message: '检测到学习通会话异常，正在重新登录...',
+        });
         const relogin = await this.login(credentials, { resetJar: true });
         if (!relogin.ok) {
-          result = { items: [], error: relogin.message };
+          if (relogin.needsCaptcha) {
+            result = {
+              items: [],
+              error: relogin.message,
+              errorCode: 'rate_limited',
+              rateLimited: true,
+            };
+          } else {
+            result = {
+              items: [],
+              error: relogin.message,
+              errorCode: 'expired',
+            };
+            abortAfterReloginFailure = true;
+          }
         } else {
           result = await this.fetchSingleCourseWorksOnce(course);
         }
       }
 
+      if (result.rateLimited) {
+        this.jar.clear();
+        abortedByRateLimit = true;
+        rateLimitMessage = result.error ?? RATE_LIMIT_ERROR_MESSAGE;
+        courseResults.push({
+          courseKey: getChaoxingCourseKey(course),
+          courseName: course.courseName,
+          count: 0,
+          error: rateLimitMessage,
+          errorCode: 'rate_limited',
+        });
+        for (let j = i + 1; j < courses.length; j += 1) {
+          const remaining = courses[j];
+          courseResults.push({
+            courseKey: getChaoxingCourseKey(remaining),
+            courseName: remaining.courseName,
+            count: 0,
+            error: '已因学习通安全验证/频率限制中止后续课程拉取',
+            errorCode: 'rate_limited',
+          });
+        }
+        break;
+      }
+
+      const refererUrl = result.workListUrl ?? course.courseUrl;
+      for (const taskItem of result.items) {
+        itemRefererMap.set(taskItem, refererUrl);
+      }
       allTasks.push(...result.items);
       courseResults.push({
         courseKey: getChaoxingCourseKey(course),
         courseName: course.courseName,
         count: result.items.length,
         error: result.error,
+        ...(result.errorCode ? { errorCode: result.errorCode } : {}),
       });
 
+      if (abortAfterReloginFailure) {
+        for (let j = i + 1; j < courses.length; j += 1) {
+          const remaining = courses[j];
+          courseResults.push({
+            courseKey: getChaoxingCourseKey(remaining),
+            courseName: remaining.courseName,
+            count: 0,
+            error: result.error ?? '学习通重新登录失败',
+            errorCode: 'expired',
+          });
+        }
+        break;
+      }
+
       if (i < courses.length - 1 && this.throttleMs > 0) {
-        await this.delayFn(this.throttleMs);
+        await this.delayFn(this.nextThrottleDelayMs());
+      }
+    }
+
+    if (!abortedByRateLimit && this.maxDetailProbes > 0) {
+      const undatedTodos = allTasks.filter(
+        (item) =>
+          item.status !== 'done' &&
+          !item.expired &&
+          item.dueAt === null &&
+          typeof item.url === 'string' &&
+          isSafeChaoxingUrl(item.url)
+      );
+      const probeList = undatedTodos.slice(0, this.maxDetailProbes);
+      for (let k = 0; k < probeList.length; k += 1) {
+        const item = probeList[k];
+        onProgress?.({
+          phase: 'fetching_works',
+          current: courses.length,
+          total: courses.length,
+          courseName: item.courseName,
+          message: `正在核验未定 DDL 作业 (${k + 1}/${probeList.length})：${item.title}`,
+        });
+
+        const probeRes = await this.enrichUndatedTodoTask(
+          item,
+          itemRefererMap.get(item) ?? 'https://mooc1.chaoxing.com/mooc-ans/mooc2/work/list'
+        );
+        if (probeRes.stopProbing) {
+          break;
+        }
+        if (k < probeList.length - 1 && this.throttleMs > 0) {
+          await this.delayFn(Math.max(400, Math.floor(this.nextThrottleDelayMs() * 0.7)));
+        }
       }
     }
 
@@ -459,9 +832,15 @@ export class ChaoxingDesktopClient {
       phase: 'done',
       current: courses.length,
       total: courses.length,
-      message: `已完成 ${courses.length} 门课程拉取`,
+      message: abortedByRateLimit
+        ? '触发学习通安全验证/限流，已提前中止同步'
+        : `已完成 ${courses.length} 门课程拉取`,
     });
 
-    return { items: allTasks, courseResults };
+    return {
+      items: allTasks,
+      courseResults,
+      ...(abortedByRateLimit ? { abortedByRateLimit: true, rateLimitMessage } : {}),
+    };
   }
 }

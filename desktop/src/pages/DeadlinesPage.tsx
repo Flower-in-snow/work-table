@@ -36,7 +36,7 @@ import { DrawCheck, EASE_GENTLE, staggerChild, staggerParent } from '../componen
 export interface ChaoxingSyncBannerNotice {
   tone: 'success' | 'warn' | 'info';
   message: string;
-  action?: 'settings' | 'courses';
+  action?: 'settings' | 'courses' | 'open-chaoxing';
 }
 
 interface DeadlinesPageProps {
@@ -427,6 +427,15 @@ export const DeadlinesPage: React.FC<DeadlinesPageProps> = ({
                     className="wt-btn-secondary wt-btn-sm"
                   >
                     前往配置账号
+                  </button>
+                )}
+                {chaoxingSyncNotice.action === 'open-chaoxing' && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenExternal('https://i.chaoxing.com')}
+                    className="wt-btn-secondary wt-btn-sm"
+                  >
+                    <ExternalLink className="w-3 h-3" /> 打开学习通验证
                   </button>
                 )}
                 {(chaoxingSyncNotice.action === 'courses' ||

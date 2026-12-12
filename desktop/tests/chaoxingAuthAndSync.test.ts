@@ -298,6 +298,243 @@ describe('ChaoxingDesktopClient & LocalSyncServer auto-login endpoints', () => {
     });
   });
 
+  it('circuit-breaks immediately on anti-spider verification and clears tainted session', async () => {
+    let loginCount = 0;
+    const requestedCourseIds: string[] = [];
+
+    const mockFetch: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+
+      if (url.startsWith('https://passport2.chaoxing.com/login')) {
+        return new Response('<script>var transferKey = "u2oh6Vu^HWe4_AES";</script>', { status: 200 });
+      }
+      if (url === 'https://passport2.chaoxing.com/fanyalogin') {
+        loginCount += 1;
+        const resHeaders = new Headers({ 'content-type': 'application/json' });
+        resHeaders.append('set-cookie', '_uid=777; Domain=.chaoxing.com; Path=/');
+        resHeaders.append('set-cookie', `vc3=token-${loginCount}; Domain=.chaoxing.com; Path=/`);
+        return new Response(JSON.stringify({ status: true }), { status: 200, headers: resHeaders });
+      }
+
+      if (url.includes('/visit/stucoursemiddle')) {
+        const cid = new URL(url).searchParams.get('courseid') ?? '';
+        requestedCourseIds.push(cid);
+        if (cid === '2') {
+          return new Response('', {
+            status: 302,
+            headers: { location: 'https://mooc1.chaoxing.com/antispiderShowVerify.ac?refer=test' },
+          });
+        }
+        return new Response(`<input type="hidden" id="workEnc" value="enc${cid}" />`, { status: 200 });
+      }
+
+      if (url.includes('antispiderShowVerify.ac')) {
+        return new Response('<html><title>安全验证</title><body>您的访问过于频繁，请完成安全验证</body></html>', {
+          status: 200,
+        });
+      }
+
+      if (url.includes('/mooc2/work/list')) {
+        return new Response(
+          `<div class="bottomList"><ul>
+            <li data="https://mooc1.chaoxing.com/mooc2/work/dowork?courseId=1&amp;workId=101">
+              <p class="overHidden2">第一次作业</p>
+              <p class="status">未交</p>
+            </li>
+          </ul></div>`,
+          { status: 200 }
+        );
+      }
+
+      return new Response('Not Found', { status: 404 });
+    };
+
+    const client = new ChaoxingDesktopClient({
+      fetchFn: mockFetch,
+      delayFn: async () => {},
+      throttleMs: 0,
+    });
+
+    const courses = ['1', '2', '3'].map((id) => ({
+      courseId: id,
+      clazzId: `c${id}`,
+      cpi: '999',
+      courseName: `课程${id}`,
+      teacherName: '',
+      openTime: '',
+      courseUrl: `https://mooc1.chaoxing.com/visit/stucoursemiddle?courseid=${id}&clazzid=c${id}&cpi=999`,
+    }));
+
+    const synced = await client.syncCourses(courses, { phone: '13800138000', password: 'pass1234' });
+    expect(synced.abortedByRateLimit).toBe(true);
+    expect(synced.items).toHaveLength(1);
+    expect(requestedCourseIds).toEqual(['1', '2']); // Course 3 MUST NOT be fetched after circuit-break
+    expect(synced.courseResults).toHaveLength(3);
+    expect(synced.courseResults[0].error).toBeUndefined();
+    expect(synced.courseResults[1].errorCode).toBe('rate_limited');
+    expect(synced.courseResults[2].errorCode).toBe('rate_limited');
+
+    // Next sync should perform a fresh login because tainted cookies were cleared
+    await client.syncCourses([courses[0]], { phone: '13800138000', password: 'pass1234' });
+    expect(loginCount).toBe(2);
+  });
+
+  it('auto-recovers via fresh login when reused session receives invalid work page or JS login redirect', async () => {
+    let loginCount = 0;
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const cookie = new Headers(init?.headers).get('cookie') ?? '';
+
+      if (url.startsWith('https://passport2.chaoxing.com/login')) {
+        return new Response('<script>var transferKey = "u2oh6Vu^HWe4_AES";</script>', { status: 200 });
+      }
+      if (url === 'https://passport2.chaoxing.com/fanyalogin') {
+        loginCount += 1;
+        const resHeaders = new Headers({ 'content-type': 'application/json' });
+        resHeaders.append('set-cookie', '_uid=777; Domain=.chaoxing.com; Path=/');
+        resHeaders.append('set-cookie', `vc3=session-${loginCount}; Domain=.chaoxing.com; Path=/`);
+        return new Response(JSON.stringify({ status: true }), { status: 200, headers: resHeaders });
+      }
+      if (url.includes('/visit/stucoursemiddle')) {
+        return new Response(`<input type="hidden" id="workEnc" value="enc10" />`, { status: 200 });
+      }
+      if (url.includes('/mooc2/work/list')) {
+        // Simulate stale session-1 returning an unrecognized HTML page on second sync
+        if (cookie.includes('vc3=session-1')) {
+          return new Response('<html><title>系统提示</title><body>参数错误</body></html>', { status: 200 });
+        }
+        return new Response(
+          `<div class="bottomList"><ul>
+            <li data="https://mooc1.chaoxing.com/mooc2/work/dowork?courseId=10&amp;workId=555">
+              <p class="overHidden2">恢复后拉取到的作业</p>
+              <p class="status">未交</p>
+            </li>
+          </ul></div>`,
+          { status: 200 }
+        );
+      }
+      return new Response('Not Found', { status: 404 });
+    };
+
+    const client = new ChaoxingDesktopClient({
+      fetchFn: mockFetch,
+      delayFn: async () => {},
+      throttleMs: 0,
+    });
+
+    // Establish initial session-1
+    const loginRes = await client.login({ phone: '13800138000', password: 'pass1234' });
+    expect(loginRes.ok).toBe(true);
+    expect(loginCount).toBe(1);
+
+    const synced = await client.syncCourses(
+      [
+        {
+          courseId: '10',
+          clazzId: '20',
+          cpi: '30',
+          courseName: '信号与系统',
+          teacherName: '',
+          openTime: '',
+          courseUrl: 'https://mooc1.chaoxing.com/visit/stucoursemiddle?courseid=10&clazzid=20&cpi=30',
+        },
+      ],
+      { phone: '13800138000', password: 'pass1234' }
+    );
+
+    expect(loginCount).toBe(2); // Automatically refreshed stale session once
+    expect(synced.items).toHaveLength(1);
+    expect(synced.items[0].title).toBe('恢复后拉取到的作业');
+    expect(synced.courseResults[0].error).toBeUndefined();
+  });
+
+  it('probes detail pages for undated todo homework to detect expired ranges and fill real deadlines', async () => {
+    const futureYear = new Date().getFullYear() + 1;
+    const pastYear = new Date().getFullYear() - 1;
+
+    const mockFetch: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+
+      if (url.startsWith('https://passport2.chaoxing.com/login')) {
+        return new Response('<script>var transferKey = "u2oh6Vu^HWe4_AES";</script>', { status: 200 });
+      }
+      if (url === 'https://passport2.chaoxing.com/fanyalogin') {
+        const resHeaders = new Headers({ 'content-type': 'application/json' });
+        resHeaders.append('set-cookie', '_uid=777; Domain=.chaoxing.com; Path=/');
+        resHeaders.append('set-cookie', 'vc3=validToken; Domain=.chaoxing.com; Path=/');
+        return new Response(JSON.stringify({ status: true }), { status: 200, headers: resHeaders });
+      }
+      if (url.includes('/visit/stucoursemiddle')) {
+        return new Response(`<input type="hidden" id="workEnc" value="enc88" />`, { status: 200 });
+      }
+      if (url.includes('/mooc2/work/list')) {
+        return new Response(
+          `<div class="bottomList"><ul>
+            <li data="https://mooc1.chaoxing.com/mooc-ans/mooc2/work/task?courseId=266&amp;workId=57694277&amp;enc=aaa">
+              <p class="overHidden2">实验2 二极管极性的判别及直流稳压电源电路(副本)</p>
+              <p class="status fl">未交</p>
+            </li>
+            <li data="https://mooc1.chaoxing.com/mooc-ans/mooc2/work/task?courseId=266&amp;workId=57694278&amp;enc=bbb">
+              <p class="overHidden2">实验9 隐含截止时间作业</p>
+              <p class="status fl">未交</p>
+            </li>
+          </ul></div>`,
+          { status: 200 }
+        );
+      }
+      if (url.includes('workId=57694277')) {
+        return new Response(
+          `<html><body>
+            <h2>实验2 二极管极性的判别及直流稳压电源电路(副本)</h2>
+            <p>题量: 5 满分: 100 作答时间: ${pastYear}-11-02 08:00 至 ${pastYear}-11-16 08:00</p>
+          </body></html>`,
+          { status: 200 }
+        );
+      }
+      if (url.includes('workId=57694278')) {
+        return new Response(
+          `<html><body>
+            <h2>实验9 隐含截止时间作业</h2>
+            <p>题量: 3 满分: 100 作答时间: ${futureYear}-01-02 08:00 至 ${futureYear}-01-20 23:59</p>
+          </body></html>`,
+          { status: 200 }
+        );
+      }
+      return new Response('Not Found', { status: 404 });
+    };
+
+    const client = new ChaoxingDesktopClient({
+      fetchFn: mockFetch,
+      delayFn: async () => {},
+      throttleMs: 0,
+    });
+
+    const synced = await client.syncCourses(
+      [
+        {
+          courseId: '266',
+          clazzId: '153',
+          cpi: '498',
+          courseName: '模拟电子技术实验',
+          teacherName: '',
+          openTime: '',
+          courseUrl: 'https://mooc1.chaoxing.com/visit/stucoursemiddle?courseid=266&clazzid=153&cpi=498',
+        },
+      ],
+      { phone: '13800138000', password: 'pass1234' }
+    );
+
+    expect(synced.items).toHaveLength(2);
+    const exp2 = synced.items.find((i) => i.externalId === 'chaoxing-266-57694277');
+    const exp9 = synced.items.find((i) => i.externalId === 'chaoxing-266-57694278');
+    expect(exp2?.expired).toBe(true);
+    expect(exp2?.dueAt).not.toBeNull();
+    expect(exp9?.expired).toBeUndefined();
+    expect(exp9?.dueAt).not.toBeNull();
+    expect(new Date(exp9!.dueAt!).getFullYear()).toBe(futureYear);
+  });
+
   it('serves encrypted auto-login payload with single-use pending jump URL and logs auto-login reports', async () => {
     const db = await WorkingTableDatabase.open();
     const vault = new ChaoxingAccountVault(db, createMockCipher(true));

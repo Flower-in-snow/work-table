@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
+  describeChaoxingUnexpectedPage,
   extractChaoxingTransferKey,
   extractChaoxingWorkListCandidates,
   extractChaoxingWorkListUrl,
   extractHtmlRedirectUrl,
+  isChaoxingAntiSpiderResponse,
+  isChaoxingLoginHtml,
+  isChaoxingLoginUrl,
   isSafeChaoxingUrl,
   isValidChaoxingWorkListHtml,
   parseChaoxingCourseListHtml,
   parseChaoxingDeadlineText,
+  parseChaoxingWorkDetailHtml,
   parseChaoxingWorkListHtml,
 } from '../src/adapters/chaoxing/parser.js';
 
@@ -248,5 +253,122 @@ describe('Chaoxing pure HTML parsers', () => {
     expect(parsed[3].dueAt).toBeNull();
     expect(parsed[4].status).toBe('done');
     expect(parsed[4].expired).toBeUndefined();
+  });
+
+  it('detects anti-spider/rate-limit pages and login pages without false positives on valid homework lists', () => {
+    expect(isChaoxingLoginUrl('https://passport2.chaoxing.com/login?refer=https://i.chaoxing.com')).toBe(true);
+    expect(isChaoxingLoginUrl('https://passport2.chaoxing.com/v5/login?fid=-1')).toBe(true);
+    expect(isChaoxingLoginUrl('https://mooc1.chaoxing.com/mooc2/work/list')).toBe(false);
+
+    expect(
+      isChaoxingLoginHtml('<script>top.location.href="https://passport2.chaoxing.com/login?fid=0";</script>')
+    ).toBe(true);
+    expect(
+      isChaoxingLoginHtml('<form action="/fanyalogin"><input id="unameId"/><input id="pwdId"/></form>')
+    ).toBe(true);
+
+    expect(
+      isChaoxingAntiSpiderResponse(
+        'https://mooc1.chaoxing.com/antispiderShowVerify.ac?refer=...',
+        '<html><title>验证</title></html>',
+        200
+      )
+    ).toBe(true);
+    expect(
+      isChaoxingAntiSpiderResponse(
+        'https://mooc1.chaoxing.com/mooc2/work/list',
+        '<html><body>您的访问过于频繁，请完成安全验证后继续</body></html>',
+        200
+      )
+    ).toBe(true);
+    expect(isChaoxingAntiSpiderResponse('https://mooc1.chaoxing.com/mooc2/work/list', '', 429)).toBe(true);
+
+    // Valid homework list mentioning "验证码" in a homework title must NOT trigger anti-spider
+    const validHomeworkMentioningCaptcha = `
+      <div class="bottomList"><ul>
+        <li data="https://mooc1.chaoxing.com/mooc2/work/dowork?courseId=1&amp;workId=2">
+          <p class="overHidden2">实验：图形验证码识别与安全验证</p>
+          <p class="status">未交</p>
+        </li>
+      </ul></div>
+    `;
+    expect(
+      isChaoxingAntiSpiderResponse(
+        'https://mooc1.chaoxing.com/mooc2/work/list',
+        validHomeworkMentioningCaptcha,
+        200
+      )
+    ).toBe(false);
+
+    expect(
+      describeChaoxingUnexpectedPage(
+        'https://mooc1.chaoxing.com/mooc2/work/list?enc=secret',
+        '<html><title>系统提示</title><body>参数错误</body></html>'
+      )
+    ).toContain('参数校验失败');
+
+    // Large real course page with workEnc should not be hijacked by unrelated JS location.href
+    const largeCoursePage =
+      `<input type="hidden" id="workEnc" value="abc123" />` +
+      'x'.repeat(7000) +
+      `<script>function goOld(){ window.location.href = "/mycourse/studentcourse?courseId=1"; }</script>`;
+    expect(
+      extractHtmlRedirectUrl(largeCoursePage, 'https://mooc2-ans.chaoxing.com/mycourse/stu')
+    ).toBeNull();
+  });
+
+  it('parses date ranges, cross-year short dates, and work detail pages to detect expired undated homework', () => {
+    // End date of range "11-02 08:00 至 11-16 08:00" when now is 2026-12-10
+    const pastRange = parseChaoxingDeadlineText('作答时间: 11-02 08:00 至 11-16 08:00', now);
+    expect(pastRange).not.toBeNull();
+    const pastDt = new Date(pastRange!);
+    expect(pastDt.getFullYear()).toBe(2026);
+    expect(pastDt.getMonth()).toBe(10); // Nov
+    expect(pastDt.getDate()).toBe(16);
+    expect(pastDt.getTime()).toBeLessThan(now);
+
+    // Cross-year short date: "12-10 08:00 至 01-06 23:59" in Dec 2026 should resolve to Jan 2027
+    const crossYear = parseChaoxingDeadlineText('作答时间: 12-10 08:00 至 01-06 23:59', now);
+    expect(crossYear).not.toBeNull();
+    const nextYearDt = new Date(crossYear!);
+    expect(nextYearDt.getFullYear()).toBe(2027);
+    expect(nextYearDt.getMonth()).toBe(0); // Jan
+    expect(nextYearDt.getDate()).toBe(6);
+
+    // Detail page with expired作答时间 range
+    const expiredDetailHtml = `
+      <html><body>
+        <div class="mark_title">实验2 二极管极性的判别及直流稳压电源电路(副本)</div>
+        <div class="info">
+          <span>题量: 5</span><span>满分: 100</span>
+          <span>作答时间: 11-02 08:00 至 11-16 08:00</span>
+        </div>
+      </body></html>
+    `;
+    const expiredDetail = parseChaoxingWorkDetailHtml(expiredDetailHtml, now);
+    expect(expiredDetail.dueAt).not.toBeNull();
+    expect(expiredDetail.expired).toBe(true);
+
+    // Detail page with future作答时间 and <script> mentioning "作业已过期" must NOT falsely expire
+    const activeDetailHtml = `
+      <html><body>
+        <script>function tip(){ alert("作业已过期"); }</script>
+        <div class="info">作答时间: 12-01 08:00 至 12-25 23:59</div>
+      </body></html>
+    `;
+    const activeDetail = parseChaoxingWorkDetailHtml(activeDetailHtml, now);
+    expect(activeDetail.dueAt).not.toBeNull();
+    expect(activeDetail.expired).toBe(false);
+
+    // Genuinely undated detail page with <script> mentioning "作业已过期" must NOT falsely expire
+    const undatedDetailHtml = `
+      <html><body>
+        <script>var msg = "作业已过期";</script>
+        <div class="info">题量: 3 满分: 100</div>
+      </body></html>
+    `;
+    const undatedDetail = parseChaoxingWorkDetailHtml(undatedDetailHtml, now);
+    expect(undatedDetail.dueAt).toBeNull();
+    expect(undatedDetail.expired).toBe(false);
   });
 });

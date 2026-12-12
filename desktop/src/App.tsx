@@ -586,17 +586,20 @@ export const App: React.FC = () => {
           openChaoxingCoursesModal('pick-and-sync');
           return res;
         }
-        if (res.ok) {
+        if (res.totalFetched > 0 || res.ok) {
           await refreshTasks();
+        }
+        if (res.ok) {
           setChaoxingSyncNotice({
-            tone: 'success',
+            tone: res.failedCount ? 'warn' : 'success',
             message: res.message,
+            ...(res.failedCount ? { action: 'courses' as const } : {}),
           });
         } else {
           setChaoxingSyncNotice({
             tone: 'warn',
             message: res.message,
-            action: 'courses',
+            action: res.rateLimited ? 'open-chaoxing' : 'courses',
           });
         }
         return res;

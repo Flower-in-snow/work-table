@@ -1,16 +1,23 @@
-import type {
-  BilibiliProgressPayload,
-  ChaoxingCourseSummary,
-  ExternalTaskInput,
+import {
+  computePriorityFromDueAt,
+  type BilibiliProgressPayload,
+  type ChaoxingCourseSummary,
+  type ExternalTaskInput,
 } from '@workingtable/shared';
 import {
   scanChaoxingFrameForCourses,
   scanChaoxingFrameForCurrentPageWorks,
 } from '../adapters/chaoxing/domScanner.js';
 import {
+  describeChaoxingUnexpectedPage,
   extractChaoxingWorkListCandidates,
   extractHtmlRedirectUrl,
+  isChaoxingAntiSpiderResponse,
+  isChaoxingLoginHtml,
+  isChaoxingLoginUrl,
+  isSafeChaoxingUrl,
   isValidChaoxingWorkListHtml,
+  parseChaoxingWorkDetailHtml,
   parseChaoxingWorkListHtml,
 } from '../adapters/chaoxing/parser.js';
 import {
@@ -150,9 +157,12 @@ async function scanChaoxingTab(tabId: number): Promise<{
   return { courses: merged, hasWorkPage };
 }
 
+const CHAOXING_RATE_LIMIT_MESSAGE =
+  '触发学习通安全验证或访问过于频繁，请稍等几分钟并在页面完成验证后重试';
+
 async function fetchChaoxingCourseWorks(
   course: ChaoxingCourseSummary
-): Promise<{ items: ExternalTaskInput[]; error?: string }> {
+): Promise<{ items: ExternalTaskInput[]; error?: string; rateLimited?: boolean }> {
   try {
     let currentUrl = course.courseUrl;
     let courseHtml = '';
@@ -166,8 +176,11 @@ async function fetchChaoxingCourseWorks(
         redirect: 'follow',
       });
 
-      if (courseRes.url.includes('passport2.chaoxing.com')) {
+      if (isChaoxingLoginUrl(courseRes.url)) {
         return { items: [], error: '学习通登录态已过期，请先在页面刷新登录' };
+      }
+      if (courseRes.status === 429) {
+        return { items: [], error: CHAOXING_RATE_LIMIT_MESSAGE, rateLimited: true };
       }
       if (!courseRes.ok) {
         return { items: [], error: `进入课程失败 (HTTP ${courseRes.status})` };
@@ -176,10 +189,20 @@ async function fetchChaoxingCourseWorks(
       courseHtml = await courseRes.text();
       courseBaseUrl = courseRes.url || currentUrl;
 
+      if (isChaoxingLoginHtml(courseHtml)) {
+        return { items: [], error: '学习通登录态已过期，请先在页面刷新登录' };
+      }
+      if (isChaoxingAntiSpiderResponse(courseBaseUrl, courseHtml, courseRes.status)) {
+        return { items: [], error: CHAOXING_RATE_LIMIT_MESSAGE, rateLimited: true };
+      }
+
       const htmlRedirect = extractHtmlRedirectUrl(courseHtml, courseBaseUrl);
       if (htmlRedirect && htmlRedirect !== currentUrl) {
-        if (htmlRedirect.includes('passport2.chaoxing.com')) {
+        if (isChaoxingLoginUrl(htmlRedirect)) {
           return { items: [], error: '学习通登录态已过期，请先在页面刷新登录' };
+        }
+        if (isChaoxingAntiSpiderResponse(htmlRedirect, '')) {
+          return { items: [], error: CHAOXING_RATE_LIMIT_MESSAGE, rateLimited: true };
         }
         currentUrl = htmlRedirect;
         continue;
@@ -197,36 +220,68 @@ async function fetchChaoxingCourseWorks(
       return { items: [], error: '未找到作业列表入口（可能无作业模块）' };
     }
 
+    const hasSignedCandidate = candidates.some((u) => /[?&]enc=/i.test(u));
     let lastFailure = '作业列表页面无法识别';
     for (const workListUrl of candidates) {
       try {
-        const workRes = await fetch(workListUrl, {
-          method: 'GET',
-          credentials: 'include',
-          redirect: 'follow',
-        });
+        let targetWorkUrl = workListUrl;
+        for (let hop = 0; hop < 3; hop += 1) {
+          const workRes = await fetch(targetWorkUrl, {
+            method: 'GET',
+            credentials: 'include',
+            redirect: 'follow',
+          });
 
-        if (workRes.url.includes('passport2.chaoxing.com')) {
-          return { items: [], error: '学习通登录态已过期，请先刷新页面' };
-        }
-        if (!workRes.ok) {
-          lastFailure = `HTTP ${workRes.status}`;
-          continue;
-        }
+          if (isChaoxingLoginUrl(workRes.url)) {
+            return { items: [], error: '学习通登录态已过期，请先刷新页面' };
+          }
+          if (workRes.status === 429) {
+            return { items: [], error: CHAOXING_RATE_LIMIT_MESSAGE, rateLimited: true };
+          }
+          if (!workRes.ok) {
+            lastFailure = `HTTP ${workRes.status}`;
+            break;
+          }
 
-        const workHtml = await workRes.text();
-        if (!isValidChaoxingWorkListHtml(workHtml)) {
-          lastFailure = '返回页面非有效作业列表';
-          continue;
-        }
+          const workHtml = await workRes.text();
+          const workBaseUrl = workRes.url || targetWorkUrl;
 
-        const items = parseChaoxingWorkListHtml(
-          workHtml,
-          course.courseName,
-          course.courseId,
-          workRes.url || workListUrl
-        );
-        return { items };
+          if (isValidChaoxingWorkListHtml(workHtml)) {
+            const items = parseChaoxingWorkListHtml(
+              workHtml,
+              course.courseName,
+              course.courseId,
+              workBaseUrl
+            );
+            return { items };
+          }
+
+          if (isChaoxingLoginHtml(workHtml)) {
+            return { items: [], error: '学习通登录态已过期，请先刷新页面' };
+          }
+          if (isChaoxingAntiSpiderResponse(workBaseUrl, workHtml, workRes.status)) {
+            return { items: [], error: CHAOXING_RATE_LIMIT_MESSAGE, rateLimited: true };
+          }
+
+          const htmlRedirect = extractHtmlRedirectUrl(workHtml, workBaseUrl);
+          if (htmlRedirect && htmlRedirect !== targetWorkUrl) {
+            if (isChaoxingLoginUrl(htmlRedirect)) {
+              return { items: [], error: '学习通登录态已过期，请先刷新页面' };
+            }
+            if (isChaoxingAntiSpiderResponse(htmlRedirect, '')) {
+              return { items: [], error: CHAOXING_RATE_LIMIT_MESSAGE, rateLimited: true };
+            }
+            targetWorkUrl = htmlRedirect;
+            continue;
+          }
+
+          const detail = describeChaoxingUnexpectedPage(workBaseUrl, workHtml);
+          lastFailure =
+            !hasSignedCandidate && detail === '返回页面非有效作业列表'
+              ? '返回页面非有效作业列表（课程页未提取到 workEnc）'
+              : detail;
+          break;
+        }
       } catch (err) {
         lastFailure = err instanceof Error ? err.message : '网络请求异常';
       }
@@ -239,6 +294,58 @@ async function fetchChaoxingCourseWorks(
       error: err instanceof Error ? err.message : '拉取异常',
     };
   }
+}
+
+async function enrichUndatedChaoxingTodoTask(
+  item: ExternalTaskInput
+): Promise<{ stopProbing?: boolean }> {
+  if (!item.url || !isSafeChaoxingUrl(item.url)) {
+    return {};
+  }
+  let targetUrl = item.url;
+  for (let hop = 0; hop < 3; hop += 1) {
+    try {
+      const res = await fetch(targetUrl, {
+        method: 'GET',
+        credentials: 'include',
+        redirect: 'follow',
+      });
+      if (isChaoxingLoginUrl(res.url) || res.status === 429) {
+        return { stopProbing: true };
+      }
+      if (!res.ok) return {};
+      const html = await res.text();
+      const finalUrl = res.url || targetUrl;
+      if (isChaoxingLoginHtml(html) || isChaoxingAntiSpiderResponse(finalUrl, html, res.status)) {
+        return { stopProbing: true };
+      }
+      const detail = parseChaoxingWorkDetailHtml(html);
+      if (detail.dueAt || detail.expired) {
+        if (detail.dueAt) {
+          item.dueAt = detail.dueAt;
+          item.priority = computePriorityFromDueAt(detail.dueAt) ?? item.priority ?? 'low';
+        }
+        if (detail.expired) {
+          item.expired = true;
+        }
+        return {};
+      }
+      if (html.length < 6000) {
+        const redirect = extractHtmlRedirectUrl(html, finalUrl);
+        if (redirect && redirect !== targetUrl && isSafeChaoxingUrl(redirect)) {
+          if (isChaoxingLoginUrl(redirect) || isChaoxingAntiSpiderResponse(redirect, '')) {
+            return { stopProbing: true };
+          }
+          targetUrl = redirect;
+          continue;
+        }
+      }
+      return {};
+    } catch {
+      return {};
+    }
+  }
+  return {};
 }
 
 chrome.runtime.onMessage.addListener((msg: BackgroundMessage, _sender, sendResponse) => {
@@ -337,6 +444,7 @@ chrome.runtime.onMessage.addListener((msg: BackgroundMessage, _sender, sendRespo
         const allTasks: ExternalTaskInput[] = [];
         const courseResults: ChaoxingCourseSyncResult[] = [];
 
+        let abortedByRateLimit = false;
         for (let i = 0; i < courses.length; i += 1) {
           const course = courses[i];
           void chrome.runtime
@@ -356,8 +464,40 @@ chrome.runtime.onMessage.addListener((msg: BackgroundMessage, _sender, sendRespo
             error: res.error,
           });
 
+          if (res.rateLimited) {
+            abortedByRateLimit = true;
+            for (let j = i + 1; j < courses.length; j += 1) {
+              courseResults.push({
+                courseName: courses[j].courseName,
+                count: 0,
+                error: '已因学习通安全验证/频率限制中止后续课程拉取',
+              });
+            }
+            break;
+          }
+
           if (i < courses.length - 1) {
-            await sleep(400);
+            await sleep(800 + Math.floor(Math.random() * 400));
+          }
+        }
+
+        if (!abortedByRateLimit) {
+          const undatedTodos = allTasks
+            .filter(
+              (item) =>
+                item.status !== 'done' &&
+                !item.expired &&
+                item.dueAt === null &&
+                typeof item.url === 'string' &&
+                isSafeChaoxingUrl(item.url)
+            )
+            .slice(0, 6);
+          for (let k = 0; k < undatedTodos.length; k += 1) {
+            const probeRes = await enrichUndatedChaoxingTodoTask(undatedTodos[k]);
+            if (probeRes.stopProbing) break;
+            if (k < undatedTodos.length - 1) {
+              await sleep(600 + Math.floor(Math.random() * 300));
+            }
           }
         }
 

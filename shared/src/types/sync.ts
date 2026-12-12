@@ -163,11 +163,20 @@ export interface ChaoxingFetchCoursesResult {
   message?: string;
 }
 
+export type ChaoxingCourseSyncErrorCode =
+  | 'expired'
+  | 'rate_limited'
+  | 'invalid_page'
+  | 'no_work_module'
+  | 'http_error'
+  | 'network';
+
 export interface ChaoxingCourseSyncItemResult {
   courseKey: string;
   courseName: string;
   count: number;
   error?: string;
+  errorCode?: ChaoxingCourseSyncErrorCode;
 }
 
 export interface ChaoxingDesktopSyncProgress {
@@ -183,6 +192,8 @@ export interface ChaoxingDesktopSyncResult {
   message: string;
   needsCredentials?: boolean;
   needsCourseSelection?: boolean;
+  rateLimited?: boolean;
+  failedCount?: number;
   totalFetched: number;
   inserted: number;
   updated: number;

@@ -298,6 +298,23 @@ describe('WorkingTableDatabase', () => {
     ]);
     expect(reopened).toEqual({ inserted: 1, updated: 0, removed: 0 });
 
+    // 4. Manually deleting a todo external task must prevent it from resurrecting on subsequent syncs
+    const activeTodo = db.listTasks().find((t) => t.externalId === 'cx-active-8');
+    expect(activeTodo).toBeDefined();
+    expect(db.deleteTask(activeTodo!.id)).toBe(true);
+
+    const resyncAfterManualDelete = db.upsertExternalTasks('chaoxing', [
+      {
+        externalId: 'cx-active-8',
+        title: '实验8 负反馈放大电路',
+        courseName: '模拟电子技术实验',
+        dueAt: '2026-12-27T23:59:00.000Z',
+        status: 'todo',
+      },
+    ]);
+    expect(resyncAfterManualDelete).toEqual({ inserted: 0, updated: 0, removed: 0 });
+    expect(db.listTasks().find((t) => t.externalId === 'cx-active-8')).toBeUndefined();
+
     db.close();
   });
 });

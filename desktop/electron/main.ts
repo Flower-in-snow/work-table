@@ -335,15 +335,34 @@ async function runChaoxingDesktopSync(
     }
 
     const failedCourses = synced.courseResults.filter((r) => Boolean(r.error));
+    const rateLimited = Boolean(
+      synced.abortedByRateLimit || failedCourses.some((r) => r.errorCode === 'rate_limited')
+    );
+    const primaryError =
+      synced.rateLimitMessage ?? failedCourses[0]?.error ?? '无法拉取课程作业';
     const triggerPrefix = trigger === 'startup' ? '启动自动同步' : '桌面端一键同步';
     const removedPart = removed > 0 ? `，清理 ${removed} 条已过期` : '';
     const activeCount = synced.items.filter((i) => !i.expired).length;
-    const summary =
-      synced.items.length > 0
-        ? `${triggerPrefix} ${targetCourses.length} 门课程，有效作业 ${activeCount} 条（新增 ${inserted}，更新 ${updated}${removedPart}）`
-        : failedCourses.length === targetCourses.length
-          ? `${triggerPrefix}失败：${failedCourses[0]?.error ?? '无法拉取课程作业'}`
-          : `${triggerPrefix} ${targetCourses.length} 门课程完成，暂无作业`;
+
+    let summary: string;
+    if (synced.items.length > 0) {
+      const base = `${triggerPrefix} ${targetCourses.length} 门课程，有效作业 ${activeCount} 条（新增 ${inserted}，更新 ${updated}${removedPart}）`;
+      if (rateLimited) {
+        summary = `${base}；中途触发学习通风控（${failedCourses.length}/${targetCourses.length} 门未完成），已提前中止`;
+      } else if (failedCourses.length > 0) {
+        summary = `${base}；另有 ${failedCourses.length} 门课程拉取异常（${primaryError}）`;
+      } else {
+        summary = base;
+      }
+    } else if (rateLimited) {
+      summary = `${triggerPrefix}已中止（${failedCourses.length}/${targetCourses.length} 门受影响）：${primaryError}`;
+    } else if (failedCourses.length === targetCourses.length) {
+      summary = `${triggerPrefix}失败：${primaryError}`;
+    } else if (failedCourses.length > 0) {
+      summary = `${triggerPrefix}部分失败（${failedCourses.length}/${targetCourses.length} 门异常，未获取到作业）：${primaryError}`;
+    } else {
+      summary = `${triggerPrefix} ${targetCourses.length} 门课程完成，暂无作业`;
+    }
 
     const log = db.addSyncLog({
       source: 'chaoxing',
@@ -356,11 +375,15 @@ async function runChaoxingDesktopSync(
     chaoxingVault.markDesktopSyncCompleted();
     emitChaoxingStatus();
 
-    const allFailed =
-      targetCourses.length > 0 && failedCourses.length === targetCourses.length;
+    const hasBlockingFailure =
+      rateLimited ||
+      (targetCourses.length > 0 && failedCourses.length === targetCourses.length) ||
+      (synced.items.length === 0 && failedCourses.length > 0);
     return {
-      ok: !allFailed,
+      ok: !hasBlockingFailure,
       message: summary,
+      ...(rateLimited ? { rateLimited: true } : {}),
+      ...(failedCourses.length > 0 ? { failedCount: failedCourses.length } : {}),
       totalFetched: synced.items.length,
       inserted,
       updated,

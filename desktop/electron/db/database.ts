@@ -172,11 +172,34 @@ export class WorkingTableDatabase {
         source TEXT NOT NULL,
         external_id TEXT NOT NULL,
         dismissed_at TEXT NOT NULL,
+        dismissed_status TEXT NOT NULL DEFAULT 'done',
         PRIMARY KEY (source, external_id)
       );
     `);
     this.ensureBilibiliEpisodesV2();
+    this.ensureDismissedExternalTasksV2();
     this.persist();
+  }
+
+  private ensureDismissedExternalTasksV2(): void {
+    const stmt = this.db.prepare('PRAGMA table_info(dismissed_external_tasks)');
+    const columns: string[] = [];
+    try {
+      while (stmt.step()) {
+        const row = stmt.getAsObject() as { name: string };
+        columns.push(row.name);
+      }
+    } finally {
+      stmt.free();
+    }
+
+    if (columns.includes('dismissed_status')) {
+      return;
+    }
+
+    this.db.run(
+      `ALTER TABLE dismissed_external_tasks ADD COLUMN dismissed_status TEXT NOT NULL DEFAULT 'done'`
+    );
   }
 
   private ensureBilibiliEpisodesV2(): void {
@@ -514,11 +537,11 @@ export class WorkingTableDatabase {
   deleteTask(id: string): boolean {
     const existing = this.getTaskById(id);
     if (!existing) return false;
-    if (existing.status === 'done' && existing.externalId) {
+    if (existing.externalId) {
       this.db.run(
-        `INSERT OR REPLACE INTO dismissed_external_tasks (source, external_id, dismissed_at)
-         VALUES (?, ?, ?)`,
-        [existing.source, existing.externalId, new Date().toISOString()]
+        `INSERT OR REPLACE INTO dismissed_external_tasks (source, external_id, dismissed_at, dismissed_status)
+         VALUES (?, ?, ?, ?)`,
+        [existing.source, existing.externalId, new Date().toISOString(), existing.status]
       );
     }
     this.db.run('DELETE FROM tasks WHERE id = ?', [id]);
@@ -549,8 +572,8 @@ export class WorkingTableDatabase {
     for (const row of doneRows) {
       if (row.external_id) {
         this.db.run(
-          `INSERT OR REPLACE INTO dismissed_external_tasks (source, external_id, dismissed_at)
-           VALUES (?, ?, ?)`,
+          `INSERT OR REPLACE INTO dismissed_external_tasks (source, external_id, dismissed_at, dismissed_status)
+           VALUES (?, ?, ?, 'done')`,
           [row.source, row.external_id, now]
         );
       }
@@ -653,13 +676,18 @@ export class WorkingTableDatabase {
     return true;
   }
 
-  private isExternalTaskDismissed(source: TaskSource, externalId: string): boolean {
+  private getExternalTaskDismissedStatus(
+    source: TaskSource,
+    externalId: string
+  ): TaskStatus | null {
     const stmt = this.db.prepare(
-      'SELECT 1 FROM dismissed_external_tasks WHERE source = ? AND external_id = ?'
+      'SELECT dismissed_status FROM dismissed_external_tasks WHERE source = ? AND external_id = ?'
     );
     stmt.bind([source, externalId]);
     try {
-      return stmt.step();
+      if (!stmt.step()) return null;
+      const row = stmt.getAsObject() as { dismissed_status?: string };
+      return row.dismissed_status === 'todo' ? 'todo' : 'done';
     } finally {
       stmt.free();
     }
@@ -736,8 +764,9 @@ export class WorkingTableDatabase {
         updated += 1;
       } else {
         const incomingStatus: TaskStatus = item.status ?? 'todo';
-        if (this.isExternalTaskDismissed(source, item.externalId)) {
-          if (incomingStatus === 'done') {
+        const dismissedStatus = this.getExternalTaskDismissedStatus(source, item.externalId);
+        if (dismissedStatus) {
+          if (dismissedStatus === 'todo' || incomingStatus === 'done') {
             continue;
           }
           this.db.run(

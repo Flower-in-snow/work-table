@@ -299,7 +299,7 @@ export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({
       return;
     }
     setCxNotice({
-      tone: res.ok ? 'success' : 'error',
+      tone: res.ok && !res.failedCount ? 'success' : 'error',
       text: res.message,
     });
   };

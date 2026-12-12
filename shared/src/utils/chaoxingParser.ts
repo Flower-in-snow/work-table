@@ -52,31 +52,28 @@ function resolveAbsoluteUrl(rawUrl: string, baseUrl: string): string {
   }
 }
 
-export function parseChaoxingDeadlineText(
-  rawText: string,
-  nowMs = Date.now()
-): string | null {
-  const text = stripHtmlTags(rawText);
-  if (!text) return null;
-
-  if (/(?:无截止|不限时|永久有效|暂无截止|未设置截止)/.test(text)) {
-    return null;
+function resolveShortMonthDayDate(
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  nowMs: number
+): Date {
+  const nowDate = new Date(nowMs);
+  const year = nowDate.getFullYear();
+  const candidate = new Date(year, month - 1, day, hour, minute, 0);
+  const halfYearMs = 183 * DAY_MS;
+  const diff = candidate.getTime() - nowMs;
+  if (diff < -halfYearMs) {
+    return new Date(year + 1, month - 1, day, hour, minute, 0);
   }
-
-  // 1. Relative countdown: e.g. "剩余 2天4小时30分钟" or "剩余 5小时"
-  if (text.includes('剩余') || text.includes('还有')) {
-    const relMatch = text.match(
-      /(?:剩余|还有)\s*(?:(\d+)\s*天)?\s*(?:(\d+)\s*(?:小时|时))?\s*(?:(\d+)\s*(?:分钟|分))?/
-    );
-    if (relMatch && (relMatch[1] || relMatch[2] || relMatch[3])) {
-      const days = Number(relMatch[1] ?? 0);
-      const hours = Number(relMatch[2] ?? 0);
-      const mins = Number(relMatch[3] ?? 0);
-      const deltaMs = days * DAY_MS + hours * HOUR_MS + mins * MIN_MS;
-      return new Date(nowMs + deltaMs).toISOString();
-    }
+  if (diff > halfYearMs) {
+    return new Date(year - 1, month - 1, day, hour, minute, 0);
   }
+  return candidate;
+}
 
+function parseSingleChaoxingDateText(text: string, nowMs: number): string | null {
   // 2. Full date-time: YYYY-MM-DD HH:mm(:ss) or YYYY/MM/DD HH:mm or YYYY年MM月DD日 HH:mm
   const fullMatch = text.match(
     /(\d{4})\s*[-/年]\s*(\d{1,2})\s*[-/月]\s*(\d{1,2})日?\s*(\d{1,2}):(\d{2})(?::(\d{2}))?/
@@ -110,17 +107,15 @@ export function parseChaoxingDeadlineText(
     }
   }
 
-  // 4. Short date-time: MM-DD HH:mm
+  // 4. Short date-time: MM-DD HH:mm (with nearest-year resolution across year boundaries)
   const shortMatch = text.match(/(\d{1,2})\s*[-/月]\s*(\d{1,2})日?\s*(\d{1,2}):(\d{2})/);
   if (shortMatch) {
-    const nowDate = new Date(nowMs);
-    const dt = new Date(
-      nowDate.getFullYear(),
-      Number(shortMatch[1]) - 1,
+    const dt = resolveShortMonthDayDate(
+      Number(shortMatch[1]),
       Number(shortMatch[2]),
       Number(shortMatch[3]),
       Number(shortMatch[4]),
-      0
+      nowMs
     );
     if (!Number.isNaN(dt.getTime())) {
       return dt.toISOString();
@@ -128,6 +123,45 @@ export function parseChaoxingDeadlineText(
   }
 
   return null;
+}
+
+export function parseChaoxingDeadlineText(
+  rawText: string,
+  nowMs = Date.now()
+): string | null {
+  const text = stripHtmlTags(rawText);
+  if (!text) return null;
+
+  if (/(?:无截止|不限时|永久有效|暂无截止|未设置截止)/.test(text)) {
+    return null;
+  }
+
+  // 1. Relative countdown: e.g. "剩余 2天4小时30分钟" or "剩余 5小时"
+  if (text.includes('剩余') || text.includes('还有')) {
+    const relMatch = text.match(
+      /(?:剩余|还有)\s*(?:(\d+)\s*天)?\s*(?:(\d+)\s*(?:小时|时))?\s*(?:(\d+)\s*(?:分钟|分))?/
+    );
+    if (relMatch && (relMatch[1] || relMatch[2] || relMatch[3])) {
+      const days = Number(relMatch[1] ?? 0);
+      const hours = Number(relMatch[2] ?? 0);
+      const mins = Number(relMatch[3] ?? 0);
+      const deltaMs = days * DAY_MS + hours * HOUR_MS + mins * MIN_MS;
+      return new Date(nowMs + deltaMs).toISOString();
+    }
+  }
+
+  // 1.5 Date range: e.g. "作答时间: 11-02 08:00 至 11-16 08:00" -> prefer the END date-time
+  const rangeMatch = text.match(
+    /(?:(?:\d{4}\s*[-/年]\s*)?\d{1,2}\s*[-/月]\s*\d{1,2}日?(?:\s*\d{1,2}:\d{2}(?::\d{2})?)?)\s*(?:至|到|~|～|—|–|\s-\s)\s*((?:\d{4}\s*[-/年]\s*)?\d{1,2}\s*[-/月]\s*\d{1,2}日?(?:\s*\d{1,2}:\d{2}(?::\d{2})?)?)/
+  );
+  if (rangeMatch?.[1]) {
+    const parsedEnd = parseSingleChaoxingDateText(rangeMatch[1], nowMs);
+    if (parsedEnd) {
+      return parsedEnd;
+    }
+  }
+
+  return parseSingleChaoxingDateText(text, nowMs);
 }
 
 function extractInputValue(html: string, key: string): string | null {
@@ -372,10 +406,18 @@ export function extractHtmlRedirectUrl(html: string, baseUrl: string): string | 
     /(?:window|top|self)?\.?location\.href\s*=\s*["']([^"']+)["']/i,
     /(?:window|top|self)?\.?location\.replace\(\s*["']([^"']+)["']\s*\)/i,
   ];
+  const hasCourseWorkMarkers =
+    /\bdataname=["']zy["']/i.test(normalized) ||
+    /\b(?:id|name)=["']workEnc["']/i.test(normalized) ||
+    /\/mooc2(?:-ans)?\/work\/list/i.test(normalized);
+
   for (const pattern of jsPatterns) {
     const m = normalized.match(pattern);
     const target = m?.[1]?.trim();
     if (!target || target.startsWith('javascript:') || target.startsWith('#')) {
+      continue;
+    }
+    if (html.length >= 6000 && hasCourseWorkMarkers) {
       continue;
     }
     const isStubOrCourseRedirect =
@@ -513,10 +555,36 @@ export function extractChaoxingWorkListUrl(
   return extractChaoxingWorkListCandidates(courseHtml, baseUrl, courseMeta)[0] ?? null;
 }
 
+export function isChaoxingLoginUrl(rawUrl: string): boolean {
+  if (!rawUrl) return false;
+  return /passport2\.chaoxing\.com\/(?:(?:v\d+\/)?(?:login|newlogin|mlogin|wlogin)|(?:\?|$))/i.test(
+    rawUrl
+  );
+}
+
+export function isChaoxingLoginHtml(html: string): boolean {
+  if (!html) return false;
+  if (
+    /<title>\s*(?:用户登录|登录|超星登录)\s*<\/title>/i.test(html) ||
+    /passport2\.chaoxing\.com\/fanyalogin/i.test(html) ||
+    /<form\b[^>]*\baction=["'][^"']*fanyalogin/i.test(html) ||
+    (/\bid=["']unameId["']/i.test(html) && /\bid=["']pwdId["']/i.test(html))
+  ) {
+    return true;
+  }
+  if (
+    html.length < 4000 &&
+    /passport2\.chaoxing\.com\/(?:(?:v\d+\/)?(?:login|newlogin|mlogin|wlogin))/i.test(html)
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function isValidChaoxingWorkListHtml(html: string): boolean {
   if (!html || html.trim().length < 20) return false;
   if (
-    /(?:passport2\.chaoxing\.com|<title>\s*用户登录\s*<\/title>|404 Not Found|参数错误|非法请求|很抱歉，您访问的页面不存在)/i.test(
+    /(?:passport2\.chaoxing\.com|<title>\s*用户登录\s*<\/title>|404 Not Found|参数错误|非法请求|很抱歉，您访问的页面不存在|antispiderShowVerify)/i.test(
       html
     )
   ) {
@@ -525,6 +593,87 @@ export function isValidChaoxingWorkListHtml(html: string): boolean {
   return /(?:bottomList|ulDiv|workId|workAnswerId|dowork|暂无作业|没有作业|作业列表|myWork)/i.test(
     html
   );
+}
+
+export function isChaoxingAntiSpiderResponse(
+  rawUrl: string,
+  html: string,
+  status?: number
+): boolean {
+  if (status === 429) return true;
+  if (
+    rawUrl &&
+    /(?:antispiderShowVerify|antispider|processVerify|verifyCode|securityVerify|captcha)/i.test(
+      rawUrl
+    )
+  ) {
+    return true;
+  }
+  if (!html) return false;
+  if (isValidChaoxingWorkListHtml(html)) return false;
+
+  if (
+    /(?:antispiderShowVerify|antispider|processVerify|captcha-box|cx_captcha|tc-captcha)/i.test(
+      html
+    )
+  ) {
+    return true;
+  }
+
+  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const titleText = titleMatch ? stripHtmlTags(titleMatch[1]) : '';
+  if (/^(?:安全验证|验证|验证码|访问受限|操作过于频繁|系统安全验证)$/.test(titleText)) {
+    return true;
+  }
+
+  const plainText = stripHtmlTags(html);
+  if (
+    /(?:您的访问过于频繁|访问过于频繁|请求过于频繁|操作过于频繁|访问频率过高|请完成安全验证|请先完成安全验证|拖动下方滑块|人机验证|安全验证后继续)/.test(
+      plainText
+    )
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+export function describeChaoxingUnexpectedPage(rawUrl: string, html: string): string {
+  const plainText = html ? stripHtmlTags(html) : '';
+  const titleMatch = html ? html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) : null;
+  const titleText = titleMatch ? stripHtmlTags(titleMatch[1]).slice(0, 36) : '';
+
+  const knownHintPatterns: Array<[RegExp, string]> = [
+    [/参数错误|参数异常|签名验证失败|校验失败|非法请求/, '参数校验失败或页面入口已变更'],
+    [/没有权限|暂无权限|无权访问|不属于该课程|未加入该课程/, '当前账号无访问权限'],
+    [/课程已关闭|课程已结束|课程不存在|该课程已删除/, '课程已关闭或不存在'],
+    [/系统繁忙|服务暂不可用|请稍后再试/, '学习通服务繁忙'],
+    [/404 Not Found|很抱歉，您访问的页面不存在|页面不存在/, '页面不存在 (404)'],
+    [/502 Bad Gateway|503 Service|504 Gateway/, '学习通网关暂时异常'],
+  ];
+
+  for (const [pattern, label] of knownHintPatterns) {
+    if (pattern.test(plainText) || pattern.test(titleText)) {
+      return `返回页面非有效作业列表（${label}）`;
+    }
+  }
+
+  if (titleText && !/^(?:超星|学习通)$/.test(titleText)) {
+    return `返回页面非有效作业列表（页面：${titleText}）`;
+  }
+
+  if (rawUrl) {
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.pathname && parsed.pathname !== '/') {
+        return `返回页面非有效作业列表（路径：${parsed.pathname}）`;
+      }
+    } catch {
+      // Ignore malformed URL
+    }
+  }
+
+  return '返回页面非有效作业列表';
 }
 
 function isSubmittedChaoxingStatus(statusText: string): boolean {
@@ -536,14 +685,65 @@ function isSubmittedChaoxingStatus(statusText: string): boolean {
 
 function isExpiredChaoxingStatus(statusText: string): boolean {
   const s = statusText.trim();
-  return /(?:已过期|重做过期|过期未交|已截止|已结束|超时未交|已超期|逾期未交|截止未交|已超时)/.test(
+  return /(?:已过期|(?<![未不])过期|重做过期|过期未[交提]|已截止|已结束|超时未[交提]|已超期|逾期(?:未[交提])?|截止未[交提]|已超时|作答已结束)/.test(
     s
   );
 }
 
 function isExpiredChaoxingTimeText(timeText: string): boolean {
   const t = timeText.trim();
-  return /(?:已截止|已过期|已结束|已超期|已超时)/.test(t);
+  return /(?:已截止|已过期|已结束|已超期|已超时|已过截止时间|作答时间已过)/.test(t);
+}
+
+export interface ChaoxingWorkDetailInfo {
+  dueAt: string | null;
+  expired: boolean;
+}
+
+export function parseChaoxingWorkDetailHtml(
+  html: string,
+  nowMs = Date.now()
+): ChaoxingWorkDetailInfo {
+  if (!html || isChaoxingLoginHtml(html)) {
+    return { dueAt: null, expired: false };
+  }
+
+  const visibleHtml = html
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ');
+  const pageText = stripHtmlTags(visibleHtml);
+  if (!pageText) {
+    return { dueAt: null, expired: false };
+  }
+
+  let dueAt: string | null = null;
+  const labeledPatterns = [
+    /(?:作答时间|开放时间|起止时间|答题时间|有效时间)\s*[:：]?\s*((?:\d{4}\s*[-/年]\s*)?\d{1,2}\s*[-/月]\s*\d{1,2}日?(?:\s*\d{1,2}:\d{2}(?::\d{2})?)?\s*(?:至|到|~|～|—|–|\s-\s)\s*(?:\d{4}\s*[-/年]\s*)?\d{1,2}\s*[-/月]\s*\d{1,2}日?(?:\s*\d{1,2}:\d{2}(?::\d{2})?)?)/,
+    /(?:截止时间|结束时间|提交截止|作答截止)\s*[:：]?\s*((?:\d{4}\s*[-/年]\s*)?\d{1,2}\s*[-/月]\s*\d{1,2}日?(?:\s*\d{1,2}:\d{2}(?::\d{2})?)?)/,
+    /(?:作答时间|开放时间|截止时间)\s*[:：]?\s*(?:剩余|还有)\s*(?:\d+\s*天)?\s*(?:\d+\s*(?:小时|时))?\s*(?:\d+\s*(?:分钟|分))?/,
+  ];
+
+  for (const pattern of labeledPatterns) {
+    const m = pageText.match(pattern);
+    if (!m) continue;
+    const candidate = m[1] ?? m[0];
+    const parsed = parseChaoxingDeadlineText(candidate, nowMs);
+    if (parsed) {
+      dueAt = parsed;
+      break;
+    }
+  }
+
+  const dueMs = dueAt ? new Date(dueAt).getTime() : Number.NaN;
+  const hasFutureDeadline = !Number.isNaN(dueMs) && dueMs >= nowMs;
+  const hasPastDeadline = !Number.isNaN(dueMs) && dueMs < nowMs;
+  const explicitExpiredText =
+    /(?:作业已过期|作业已截止|已过截止时间|作答时间已过|超过截止时间|已超过作答时间|当前作业已结束|已超过提交时间)/.test(
+      pageText
+    );
+
+  const expired = !hasFutureDeadline && (hasPastDeadline || explicitExpiredText);
+  return { dueAt, expired };
 }
 
 function mapChaoxingStatus(statusText: string): TaskStatus {
