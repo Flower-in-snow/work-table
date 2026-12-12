@@ -71,6 +71,7 @@ export interface ExternalTaskInput {
   dueAt: string | null;
   priority?: TaskPriority;
   status?: TaskStatus;
+  expired?: boolean;
   url?: string | null;
   description?: string | null;
 }

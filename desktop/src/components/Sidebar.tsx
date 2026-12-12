@@ -19,6 +19,7 @@ interface SidebarProps {
   syncState: SyncServerState | null;
   theme: ThemeMode;
   onToggleTheme: () => void;
+  disableLogoEntrance?: boolean;
 }
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
@@ -34,22 +35,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
   syncState,
   theme,
   onToggleTheme,
+  disableLogoEntrance = false,
 }) => {
   const isRunning = Boolean(syncState?.running);
 
   return (
-    <aside className="relative z-10 w-60 h-full shrink-0 border-r border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex flex-col justify-between px-4 pt-5 pb-4 overflow-y-auto wt-scroll select-none transition-colors duration-500">
+    <aside className="relative z-10 w-60 h-full shrink-0 border-r border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex flex-col justify-between px-4 pb-4 overflow-y-auto wt-scroll select-none transition-colors duration-500">
       <div>
-        <div className="flex items-center gap-3 px-2 pb-7">
+        <div className="wt-titlebar-drag -mx-4 px-6 pt-5 pb-7 flex items-center gap-3">
           <motion.div
-            initial={{ rotate: -8, scale: 0.85, opacity: 0 }}
+            data-splash-anchor="logo"
+            className="w-[34px] h-[34px] shrink-0"
+            initial={disableLogoEntrance ? false : { rotate: -8, scale: 0.85, opacity: 0 }}
             animate={{ rotate: 0, scale: 1, opacity: 1 }}
             transition={{ type: 'spring', stiffness: 260, damping: 18 }}
           >
             <LogoMark size={34} className="drop-shadow-[0_4px_10px_rgba(201,100,66,0.3)]" />
           </motion.div>
           <div>
-            <div className="wt-title text-[17px] leading-none">WorkingTable</div>
+            <div className="leading-none">
+              <span
+                data-splash-anchor="wordmark"
+                className="inline-block wt-title text-[17px] leading-none"
+              >
+                WorkingTable
+              </span>
+            </div>
             <div className="text-[11px] text-[var(--text-muted)] mt-1">个人学习工作面板</div>
           </div>
         </div>

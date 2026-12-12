@@ -185,13 +185,19 @@ export function scanChaoxingFrameForCurrentPageWorks(): {
     u.searchParams.get('courseId') ??
     u.searchParams.get('courseid') ??
     'current';
-  const titleEl = document.querySelector(
-    '.courseName, .header-title, .nav-title, h1, title'
-  );
+  const genericTitles = new Set(['作业列表', '作业', '学习通', '学习通当前课程', '课程作业']);
+  const titleCandidates = [
+    document.querySelector('.courseName')?.textContent,
+    document.querySelector('.course-name')?.textContent,
+    document.querySelector('.header-title')?.textContent,
+    document.querySelector('.nav-title')?.textContent,
+    document.querySelector('h1')?.textContent,
+    document.title,
+  ];
   const courseName =
-    (titleEl?.textContent ?? document.title ?? '学习通当前课程')
-      .replace(/\s+/g, ' ')
-      .trim() || '学习通当前课程';
+    titleCandidates
+      .map((t) => (t ?? '').replace(/\s+/g, ' ').trim())
+      .find((t) => Boolean(t) && !genericTitles.has(t)) || '学习通当前课程';
 
   return {
     courseName,

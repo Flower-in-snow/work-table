@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  buildBilibiliCourseResumeUrl,
   buildBilibiliResumeUrl,
   formatClockDuration,
   formatStudyDuration,
@@ -127,7 +128,7 @@ export const BilibiliPage: React.FC<BilibiliPageProps> = ({
       <PageHeader
         eyebrow="Bilibili Courses"
         title="B 站网课中心"
-        subtitle="粘贴视频链接导入目录 · 支持单集勾选、剩余学时计算与带时间戳一键续播。"
+        subtitle="粘贴视频链接导入目录 · 支持单集勾选、观看时长记录与 B 站跨平台自动续播。"
         actions={
           <>
             <button
@@ -320,14 +321,9 @@ export const BilibiliPage: React.FC<BilibiliPageProps> = ({
                         <button
                           type="button"
                           onClick={() =>
-                            onOpenExternal(
-                              buildBilibiliResumeUrl(
-                                resumeEp.bvid,
-                                resumeEp.pageNumber,
-                                resumeEp.watchedSec
-                              )
-                            )
+                            onOpenExternal(buildBilibiliCourseResumeUrl(course, resumeEp))
                           }
+                          title="打开 B 站视频页（由 B 站跨平台自动续播）"
                           className="wt-btn-primary"
                         >
                           <Play className="w-3.5 h-3.5 fill-current" /> 继续观看
@@ -433,11 +429,13 @@ export const BilibiliPage: React.FC<BilibiliPageProps> = ({
                                     onOpenExternal(
                                       buildBilibiliResumeUrl(
                                         ep.bvid,
-                                        ep.pageNumber,
-                                        ep.watchedSec
+                                        course.courseType === 'multi_p' || ep.pageNumber > 1
+                                          ? ep.pageNumber
+                                          : undefined
                                       )
                                     )
                                   }
+                                  title="打开该分集（由 B 站自动续播）"
                                   className="wt-btn-secondary wt-btn-sm !text-[var(--accent-ink)]"
                                 >
                                   <Play className="w-3 h-3 fill-current" /> 续播

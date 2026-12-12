@@ -5,9 +5,13 @@ import type { AddressInfo } from 'node:net';
 import {
   APP_VERSION,
   DEFAULT_SYNC_HOST,
+  isSafeChaoxingUrl,
   type AdapterId,
   type BilibiliImportByUrlPayload,
   type BilibiliProgressPayload,
+  type ChaoxingAutoLoginPayloadRequest,
+  type ChaoxingAutoLoginPayloadResponse,
+  type ChaoxingAutoLoginReportPayload,
   type PingPayload,
   type SyncLogEntry,
   type SyncServerState,
@@ -18,8 +22,19 @@ import type { WorkingTableDatabase } from '../db/database.js';
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
+export interface ChaoxingAuthServerProvider {
+  buildEncryptedAutoLoginPayload(
+    request: ChaoxingAutoLoginPayloadRequest,
+    options: {
+      chaoxingAdapterEnabled: boolean;
+      pendingJumpUrl: string | null;
+    }
+  ): ChaoxingAutoLoginPayloadResponse;
+}
+
 export interface LocalSyncServerOptions {
   portOverride?: number;
+  chaoxingAuthProvider?: ChaoxingAuthServerProvider;
 }
 
 class HttpPayloadError extends Error {
@@ -34,6 +49,7 @@ class HttpPayloadError extends Error {
 export class LocalSyncServer extends EventEmitter {
   private readonly db: WorkingTableDatabase;
   private readonly portOverride?: number;
+  private readonly chaoxingAuthProvider?: ChaoxingAuthServerProvider;
   private server: Server | null = null;
   private enabled: boolean;
   private running = false;
@@ -41,15 +57,32 @@ export class LocalSyncServer extends EventEmitter {
   private token: string;
   private lastError: string | null = null;
   private lastSyncAt: string | null = null;
+  private pendingChaoxingJump: { url: string; createdAt: number } | null = null;
 
   constructor(db: WorkingTableDatabase, options: LocalSyncServerOptions = {}) {
     super();
     this.db = db;
     this.portOverride = options.portOverride;
+    this.chaoxingAuthProvider = options.chaoxingAuthProvider;
     const settings = db.getSettings();
     this.enabled = settings.syncServerEnabled;
     this.port = options.portOverride ?? settings.syncServerPort;
     this.token = settings.syncServerToken;
+  }
+
+  recordChaoxingJump(url: string): void {
+    if (!isSafeChaoxingUrl(url)) return;
+    this.pendingChaoxingJump = { url: url.trim(), createdAt: Date.now() };
+  }
+
+  consumePendingChaoxingJump(ttlMs = 30_000): string | null {
+    const pending = this.pendingChaoxingJump;
+    if (!pending) return null;
+    this.pendingChaoxingJump = null;
+    if (Date.now() - pending.createdAt > ttlMs) {
+      return null;
+    }
+    return isSafeChaoxingUrl(pending.url) ? pending.url : null;
   }
 
   getState(): SyncServerState {
@@ -304,17 +337,20 @@ export class LocalSyncServer extends EventEmitter {
           return;
         }
         const result = this.db.upsertExternalTasks(body.source, body.items);
+        const removedPart =
+          result.removed > 0 ? `，清理 ${result.removed} 条已过期` : '';
         this.recordLogAndEmit({
           source: body.source,
           eventType: 'tasks_upsert',
           itemCount: body.items.length,
-          summary: `同步 ${body.items.length} 条任务（新增 ${result.inserted}，更新 ${result.updated}）`,
+          summary: `同步 ${body.items.length} 条任务（新增 ${result.inserted}，更新 ${result.updated}${removedPart}）`,
         });
         this.emit('tasks-updated');
         this.sendJson(res, 200, {
           ok: true,
           inserted: result.inserted,
           updated: result.updated,
+          ...(result.removed > 0 ? { removed: result.removed } : {}),
         });
         return;
       }
@@ -405,6 +441,51 @@ export class LocalSyncServer extends EventEmitter {
         });
         this.emit('bilibili-updated');
         this.sendJson(res, 200, { ok: true, course: savedCourse });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/auth/chaoxing/login-payload') {
+        const body = await this.readJsonBody<Partial<ChaoxingAutoLoginPayloadRequest>>(req);
+        if (!this.chaoxingAuthProvider) {
+          this.sendJson(res, 200, {
+            ok: true,
+            enabled: false,
+            hasCredentials: false,
+            credentialVersion: 0,
+            fid: '-1',
+            reason: '桌面端尚未初始化学习通自动登录服务',
+          } satisfies ChaoxingAutoLoginPayloadResponse);
+          return;
+        }
+        const pendingJumpUrl = this.consumePendingChaoxingJump();
+        const payload = this.chaoxingAuthProvider.buildEncryptedAutoLoginPayload(
+          {
+            transferKey: typeof body.transferKey === 'string' ? body.transferKey : undefined,
+            currentUrl: typeof body.currentUrl === 'string' ? body.currentUrl : undefined,
+            referUrl: typeof body.referUrl === 'string' ? body.referUrl : undefined,
+          },
+          {
+            chaoxingAdapterEnabled: this.isAdapterEnabled('chaoxing'),
+            pendingJumpUrl,
+          }
+        );
+        this.sendJson(res, 200, payload);
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/auth/chaoxing/report') {
+        const body = await this.readJsonBody<Partial<ChaoxingAutoLoginReportPayload>>(req);
+        const success = Boolean(body.success);
+        const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+        this.recordLogAndEmit({
+          source: 'chaoxing',
+          eventType: 'chaoxing_auto_login',
+          itemCount: success ? 1 : 0,
+          summary: success
+            ? '浏览器自动登录学习通成功，已持久化 Cookie'
+            : `浏览器自动登录学习通已降级：${reason || '请手动或扫码登录'}`,
+        });
+        this.sendJson(res, 200, { ok: true });
         return;
       }
 

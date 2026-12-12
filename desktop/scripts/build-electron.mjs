@@ -26,6 +26,16 @@ await Promise.all([
     external: ['electron'],
     sourcemap: true,
   }),
+  build({
+    entryPoints: [path.join(rootDir, 'electron/splashPreload.ts')],
+    outfile: path.join(rootDir, 'dist-electron/splash-preload.cjs'),
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    target: 'node20',
+    external: ['electron'],
+    sourcemap: true,
+  }),
 ]);
 
-console.log('Built Electron main & preload bundles.');
+console.log('Built Electron main, preload & splash-preload bundles.');

@@ -29,7 +29,8 @@ export type SyncLogEventType =
   | 'ping'
   | 'tasks_upsert'
   | 'bilibili_progress'
-  | 'bilibili_course_import';
+  | 'bilibili_course_import'
+  | 'chaoxing_auto_login';
 
 export interface SyncLogEntry {
   id: string;
@@ -66,6 +67,7 @@ export interface TaskUpsertResponse {
   ok: true;
   inserted: number;
   updated: number;
+  removed?: number;
 }
 
 export interface BackupPayload {
@@ -96,4 +98,93 @@ export interface ChaoxingCourseSummary {
   teacherName: string;
   openTime: string;
   courseUrl: string;
+}
+
+export interface ChaoxingAccountStatus {
+  hasCredentials: boolean;
+  maskedPhone: string | null;
+  autoLoginEnabled: boolean;
+  autoSyncOnLaunch: boolean;
+  credentialVersion: number;
+  selectedCourseKeys: string[];
+  savedCourses: ChaoxingCourseSummary[];
+  lastLoginTestAt: string | null;
+  lastDesktopSyncAt: string | null;
+  safeStorageAvailable: boolean;
+}
+
+export interface SaveChaoxingAccountInput {
+  phone?: string;
+  password?: string;
+  autoLoginEnabled?: boolean;
+  autoSyncOnLaunch?: boolean;
+}
+
+export interface ChaoxingLoginTestInput {
+  phone?: string;
+  password?: string;
+}
+
+export interface ChaoxingLoginTestResult {
+  ok: boolean;
+  message: string;
+  needsCaptcha?: boolean;
+}
+
+export interface ChaoxingAutoLoginPayloadRequest {
+  transferKey?: string;
+  currentUrl?: string;
+  referUrl?: string;
+}
+
+export interface ChaoxingAutoLoginPayloadResponse {
+  ok: true;
+  enabled: boolean;
+  hasCredentials: boolean;
+  credentialVersion: number;
+  fid: string;
+  unameEncrypted?: string;
+  passwordEncrypted?: string;
+  targetUrl?: string | null;
+  fromWorkingTableJump?: boolean;
+  reason?: string;
+}
+
+export interface ChaoxingAutoLoginReportPayload {
+  success: boolean;
+  reason?: string;
+  targetUrl?: string;
+}
+
+export interface ChaoxingFetchCoursesResult {
+  ok: boolean;
+  courses: ChaoxingCourseSummary[];
+  selectedCourseKeys: string[];
+  message?: string;
+}
+
+export interface ChaoxingCourseSyncItemResult {
+  courseKey: string;
+  courseName: string;
+  count: number;
+  error?: string;
+}
+
+export interface ChaoxingDesktopSyncProgress {
+  phase: 'logging_in' | 'fetching_courses' | 'fetching_works' | 'done';
+  current: number;
+  total: number;
+  courseName?: string;
+  message?: string;
+}
+
+export interface ChaoxingDesktopSyncResult {
+  ok: boolean;
+  message: string;
+  needsCredentials?: boolean;
+  needsCourseSelection?: boolean;
+  totalFetched: number;
+  inserted: number;
+  updated: number;
+  courseResults: ChaoxingCourseSyncItemResult[];
 }

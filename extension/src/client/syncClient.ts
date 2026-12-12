@@ -4,6 +4,9 @@ import {
   type BilibiliImportResponse,
   type BilibiliProgressPayload,
   type BilibiliWhitelistResponse,
+  type ChaoxingAutoLoginPayloadRequest,
+  type ChaoxingAutoLoginPayloadResponse,
+  type ChaoxingAutoLoginReportPayload,
   type HealthResponse,
   type PingResponse,
   type TaskUpsertPayload,
@@ -170,4 +173,40 @@ export async function importBilibiliUrl(
     throw new Error(errBody?.error || `导入网课失败 (${res.status})`);
   }
   return (await res.json()) as BilibiliImportResponse;
+}
+
+export async function fetchChaoxingAutoLoginPayload(
+  config: ExtensionSyncConfig,
+  request: ChaoxingAutoLoginPayloadRequest
+): Promise<ChaoxingAutoLoginPayloadResponse | null> {
+  if (!config.token.trim()) return null;
+  try {
+    const res = await fetch(buildUrl(config.port, '/api/auth/chaoxing/login-payload'), {
+      method: 'POST',
+      headers: authHeaders(config.token),
+      body: JSON.stringify(request),
+    });
+    if (!res.ok) {
+      return null;
+    }
+    return (await res.json()) as ChaoxingAutoLoginPayloadResponse;
+  } catch {
+    return null;
+  }
+}
+
+export async function reportChaoxingAutoLogin(
+  config: ExtensionSyncConfig,
+  payload: ChaoxingAutoLoginReportPayload
+): Promise<void> {
+  if (!config.token.trim()) return;
+  try {
+    await fetch(buildUrl(config.port, '/api/auth/chaoxing/report'), {
+      method: 'POST',
+      headers: authHeaders(config.token),
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    // Ignore reporting failures when desktop is offline
+  }
 }

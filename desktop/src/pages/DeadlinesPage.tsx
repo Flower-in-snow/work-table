@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
+  BookOpen,
   Calendar,
   ChevronRight,
   Clock,
@@ -9,13 +10,17 @@ import {
   List,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   formatCountdown,
   getEffectiveTaskPriority,
   getTaskUrgency,
+  type ChaoxingAccountStatus,
+  type ChaoxingDesktopSyncProgress,
   type CreateTaskInput,
   type Task,
   type TaskSource,
@@ -28,12 +33,27 @@ import { VisualPlaceholder } from '../components/VisualPlaceholder.js';
 import { PageHeader } from '../components/Atmosphere.js';
 import { DrawCheck, EASE_GENTLE, staggerChild, staggerParent } from '../components/Motion.js';
 
+export interface ChaoxingSyncBannerNotice {
+  tone: 'success' | 'warn' | 'info';
+  message: string;
+  action?: 'settings' | 'courses';
+}
+
 interface DeadlinesPageProps {
   tasks: Task[];
+  chaoxingStatus: ChaoxingAccountStatus | null;
+  chaoxingSyncing: boolean;
+  chaoxingSyncProgress: ChaoxingDesktopSyncProgress | null;
+  chaoxingSyncNotice: ChaoxingSyncBannerNotice | null;
+  onDismissChaoxingNotice: () => void;
+  onSyncChaoxingNow: () => void;
+  onManageChaoxingCourses: () => void;
+  onGoToSyncSettings: () => void;
   onCreateTask: (input: CreateTaskInput) => Promise<void>;
   onUpdateTask: (id: string, patch: UpdateTaskInput) => Promise<void>;
   onToggleTaskStatus: (id: string) => Promise<void>;
   onDeleteTask: (id: string) => Promise<void>;
+  onDeleteCompletedTasks: () => Promise<{ deletedCount: number }>;
   onAddSubtask: (taskId: string, title: string) => Promise<void>;
   onToggleSubtask: (subtaskId: string) => Promise<void>;
   onDeleteSubtask: (subtaskId: string) => Promise<void>;
@@ -112,10 +132,19 @@ const PRIORITY_RANK: Record<string, number> = {
 
 export const DeadlinesPage: React.FC<DeadlinesPageProps> = ({
   tasks,
+  chaoxingStatus,
+  chaoxingSyncing,
+  chaoxingSyncProgress,
+  chaoxingSyncNotice,
+  onDismissChaoxingNotice,
+  onSyncChaoxingNow,
+  onManageChaoxingCourses,
+  onGoToSyncSettings,
   onCreateTask,
   onUpdateTask,
   onToggleTaskStatus,
   onDeleteTask,
+  onDeleteCompletedTasks,
   onAddSubtask,
   onToggleSubtask,
   onDeleteSubtask,
@@ -134,6 +163,12 @@ export const DeadlinesPage: React.FC<DeadlinesPageProps> = ({
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [defaultDueAt, setDefaultDueAt] = useState<string | null>(null);
+  const [clearingCompleted, setClearingCompleted] = useState(false);
+
+  const completedCount = useMemo(
+    () => tasks.filter((t) => t.status === 'done').length,
+    [tasks]
+  );
 
   const undatedPendingCount = useMemo(
     () => tasks.filter((t) => t.status !== 'done' && !t.dueAt).length,
@@ -210,6 +245,23 @@ export const DeadlinesPage: React.FC<DeadlinesPageProps> = ({
     await onAddSubtask(taskId, title);
   };
 
+  const handleDeleteCompleted = async () => {
+    if (completedCount === 0 || clearingCompleted) return;
+    const confirmed = window.confirm(
+      `确认一键删除全部 ${completedCount} 项已完成作业吗？\n已删除的学习通已完成作业在后续同步时不会再重复导入。`
+    );
+    if (!confirmed) return;
+    setClearingCompleted(true);
+    try {
+      const res = await onDeleteCompletedTasks();
+      if (res.deletedCount > 0 && statusFilter === 'done') {
+        setStatusFilter('all');
+      }
+    } finally {
+      setClearingCompleted(false);
+    }
+  };
+
   return (
     <div className="h-full min-h-0 flex flex-col gap-4">
       <PageHeader
@@ -236,6 +288,27 @@ export const DeadlinesPage: React.FC<DeadlinesPageProps> = ({
                 <Calendar className="w-3.5 h-3.5" /> 日历
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={onSyncChaoxingNow}
+              disabled={chaoxingSyncing}
+              className="wt-btn-secondary"
+              title={
+                chaoxingStatus?.hasCredentials
+                  ? `一键同步已选学习通课程（当前已选 ${chaoxingStatus.selectedCourseKeys.length} 门）`
+                  : '前往配置学习通账号以开启桌面端一键同步'
+              }
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${chaoxingSyncing ? 'animate-spin' : ''}`}
+              />
+              {chaoxingSyncing
+                ? chaoxingSyncProgress && chaoxingSyncProgress.total > 0
+                  ? `同步中 ${chaoxingSyncProgress.current}/${chaoxingSyncProgress.total}`
+                  : '同步中...'
+                : '同步学习通'}
+            </button>
 
             <button type="button" onClick={() => handleOpenCreate(null)} className="wt-btn-primary">
               <Plus className="w-4 h-4" /> 新建作业
@@ -312,7 +385,73 @@ export const DeadlinesPage: React.FC<DeadlinesPageProps> = ({
             className="wt-input !rounded-full !py-1.5 pl-8"
           />
         </div>
+
+        {completedCount > 0 && (
+          <button
+            type="button"
+            disabled={clearingCompleted}
+            onClick={() => void handleDeleteCompleted()}
+            className="wt-btn-secondary wt-btn-sm shrink-0 hover:!border-brick-400 hover:!text-brick-600 dark:hover:!text-brick-300"
+            title="一键删除全部已完成作业（已删除的学习通已完成作业后续同步不会重复拉回）"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            {clearingCompleted ? '清理中...' : `清理已完成 (${completedCount})`}
+          </button>
+        )}
       </div>
+
+      <AnimatePresence initial={false}>
+        {chaoxingSyncNotice && (
+          <motion.div
+            key="chaoxing-sync-notice"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            className="shrink-0 overflow-hidden"
+          >
+            <div
+              className={`rounded-2xl border px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${
+                chaoxingSyncNotice.tone === 'success'
+                  ? 'border-sage-300/70 bg-sage-50/80 text-sage-800 dark:border-sage-500/35 dark:bg-sage-500/10 dark:text-sage-200'
+                  : chaoxingSyncNotice.tone === 'warn'
+                    ? 'border-brick-300/70 bg-brick-50/80 text-brick-700 dark:border-brick-500/35 dark:bg-brick-500/10 dark:text-brick-200'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
+              }`}
+            >
+              <span className="min-w-0 flex-1">{chaoxingSyncNotice.message}</span>
+              <div className="flex items-center gap-2 shrink-0">
+                {chaoxingSyncNotice.action === 'settings' && (
+                  <button
+                    type="button"
+                    onClick={onGoToSyncSettings}
+                    className="wt-btn-secondary wt-btn-sm"
+                  >
+                    前往配置账号
+                  </button>
+                )}
+                {(chaoxingSyncNotice.action === 'courses' ||
+                  (chaoxingSyncNotice.tone === 'success' && chaoxingStatus?.hasCredentials)) && (
+                  <button
+                    type="button"
+                    onClick={onManageChaoxingCourses}
+                    className="wt-btn-secondary wt-btn-sm"
+                  >
+                    <BookOpen className="w-3 h-3" /> 调整同步课程
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onDismissChaoxingNotice}
+                  className="wt-icon-btn !p-1"
+                  aria-label="关闭同步提示"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <AnimatePresence initial={false}>
         {undatedPendingCount > 0 && (

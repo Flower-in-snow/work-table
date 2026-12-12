@@ -57,6 +57,19 @@ const DEFAULT_ADAPTERS: Record<AdapterId, boolean> = {
   icourse163: false,
 };
 
+const GENERIC_COURSE_NAMES = new Set([
+  '',
+  '作业列表',
+  '学习通当前课程',
+  '作业',
+  '课程作业',
+  '学习通',
+]);
+
+function isGenericCourseName(name: string | null | undefined): boolean {
+  return GENERIC_COURSE_NAMES.has((name ?? '').trim());
+}
+
 export class WorkingTableDatabase {
   private readonly db: Database;
   private readonly filePath?: string;
@@ -153,6 +166,13 @@ export class WorkingTableDatabase {
         item_count INTEGER NOT NULL DEFAULT 0,
         summary TEXT NOT NULL,
         created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS dismissed_external_tasks (
+        source TEXT NOT NULL,
+        external_id TEXT NOT NULL,
+        dismissed_at TEXT NOT NULL,
+        PRIMARY KEY (source, external_id)
       );
     `);
     this.ensureBilibiliEpisodesV2();
@@ -310,6 +330,24 @@ export class WorkingTableDatabase {
     this.setRawSetting('syncServerToken', token);
     this.persist();
     return token;
+  }
+
+  /**
+   * Internal private metadata store in `app_settings`.
+   * Keys written here are NOT returned by `getSettings()` and are NOT exported by `exportBackup()`.
+   */
+  getPrivateData<T>(key: string, fallback: T): T {
+    return this.parseSetting<T>(key, fallback);
+  }
+
+  setPrivateData(key: string, value: unknown): void {
+    this.setRawSetting(key, value);
+    this.persist();
+  }
+
+  deletePrivateData(key: string): void {
+    this.db.run('DELETE FROM app_settings WHERE key = ?', [key]);
+    this.persist();
   }
 
   listTasks(): Task[] {
@@ -476,9 +514,51 @@ export class WorkingTableDatabase {
   deleteTask(id: string): boolean {
     const existing = this.getTaskById(id);
     if (!existing) return false;
+    if (existing.status === 'done' && existing.externalId) {
+      this.db.run(
+        `INSERT OR REPLACE INTO dismissed_external_tasks (source, external_id, dismissed_at)
+         VALUES (?, ?, ?)`,
+        [existing.source, existing.externalId, new Date().toISOString()]
+      );
+    }
     this.db.run('DELETE FROM tasks WHERE id = ?', [id]);
     this.persist();
     return true;
+  }
+
+  deleteCompletedTasks(): { deletedCount: number } {
+    const doneRows: Array<{ id: string; source: TaskSource; external_id: string | null }> = [];
+    const stmt = this.db.prepare(
+      `SELECT id, source, external_id FROM tasks WHERE status = 'done'`
+    );
+    try {
+      while (stmt.step()) {
+        doneRows.push(
+          stmt.getAsObject() as { id: string; source: TaskSource; external_id: string | null }
+        );
+      }
+    } finally {
+      stmt.free();
+    }
+
+    if (doneRows.length === 0) {
+      return { deletedCount: 0 };
+    }
+
+    const now = new Date().toISOString();
+    for (const row of doneRows) {
+      if (row.external_id) {
+        this.db.run(
+          `INSERT OR REPLACE INTO dismissed_external_tasks (source, external_id, dismissed_at)
+           VALUES (?, ?, ?)`,
+          [row.source, row.external_id, now]
+        );
+      }
+    }
+
+    this.db.run(`DELETE FROM tasks WHERE status = 'done'`);
+    this.persist();
+    return { deletedCount: doneRows.length };
   }
 
   addSubtask(taskId: string, title: string): Subtask {
@@ -573,30 +653,57 @@ export class WorkingTableDatabase {
     return true;
   }
 
+  private isExternalTaskDismissed(source: TaskSource, externalId: string): boolean {
+    const stmt = this.db.prepare(
+      'SELECT 1 FROM dismissed_external_tasks WHERE source = ? AND external_id = ?'
+    );
+    stmt.bind([source, externalId]);
+    try {
+      return stmt.step();
+    } finally {
+      stmt.free();
+    }
+  }
+
   upsertExternalTasks(
     source: TaskSource,
     items: ExternalTaskInput[]
-  ): { inserted: number; updated: number } {
+  ): { inserted: number; updated: number; removed: number } {
     let inserted = 0;
     let updated = 0;
+    let removed = 0;
     const now = new Date().toISOString();
 
     for (const item of items) {
       const existingStmt = this.db.prepare(
-        'SELECT id, status, priority FROM tasks WHERE source = ? AND external_id = ?'
+        'SELECT id, status, priority, course_name FROM tasks WHERE source = ? AND external_id = ?'
       );
       existingStmt.bind([source, item.externalId]);
-      let existingRow: { id: string; status: TaskStatus; priority: TaskPriority } | null = null;
+      let existingRow: {
+        id: string;
+        status: TaskStatus;
+        priority: TaskPriority;
+        course_name: string;
+      } | null = null;
       try {
         if (existingStmt.step()) {
           existingRow = existingStmt.getAsObject() as {
             id: string;
             status: TaskStatus;
             priority: TaskPriority;
+            course_name: string;
           };
         }
       } finally {
         existingStmt.free();
+      }
+
+      if (item.expired) {
+        if (existingRow && existingRow.status !== 'done') {
+          this.db.run('DELETE FROM tasks WHERE id = ?', [existingRow.id]);
+          removed += 1;
+        }
+        continue;
       }
 
       if (existingRow) {
@@ -606,13 +713,17 @@ export class WorkingTableDatabase {
             : item.status ?? existingRow.status;
         const nextPriority: TaskPriority =
           item.priority ?? computePriorityFromDueAt(item.dueAt) ?? existingRow.priority;
+        const nextCourseName =
+          isGenericCourseName(item.courseName) && !isGenericCourseName(existingRow.course_name)
+            ? existingRow.course_name
+            : item.courseName;
         this.db.run(
           `UPDATE tasks
            SET title = ?, course_name = ?, due_at = ?, priority = ?, status = ?, url = ?, description = ?, updated_at = ?
            WHERE id = ?`,
           [
             item.title,
-            item.courseName,
+            nextCourseName,
             item.dueAt,
             nextPriority,
             nextStatus,
@@ -624,6 +735,17 @@ export class WorkingTableDatabase {
         );
         updated += 1;
       } else {
+        const incomingStatus: TaskStatus = item.status ?? 'todo';
+        if (this.isExternalTaskDismissed(source, item.externalId)) {
+          if (incomingStatus === 'done') {
+            continue;
+          }
+          this.db.run(
+            'DELETE FROM dismissed_external_tasks WHERE source = ? AND external_id = ?',
+            [source, item.externalId]
+          );
+        }
+
         const initialPriority: TaskPriority =
           item.priority ?? computePriorityFromDueAt(item.dueAt) ?? 'low';
         this.db.run(
@@ -638,7 +760,7 @@ export class WorkingTableDatabase {
             item.courseName,
             item.dueAt,
             initialPriority,
-            item.status ?? 'todo',
+            incomingStatus,
             item.url ?? null,
             item.description ?? null,
             now,
@@ -649,10 +771,10 @@ export class WorkingTableDatabase {
       }
     }
 
-    if (inserted > 0 || updated > 0) {
+    if (inserted > 0 || updated > 0 || removed > 0) {
       this.persist();
     }
-    return { inserted, updated };
+    return { inserted, updated, removed };
   }
 
   upsertBilibiliCourse(input: BilibiliCourseInput): BilibiliCourse {

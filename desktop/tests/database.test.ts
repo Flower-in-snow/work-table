@@ -47,7 +47,7 @@ describe('WorkingTableDatabase', () => {
         url: 'https://mooc1.chaoxing.com/work/101',
       },
     ]);
-    expect(first).toEqual({ inserted: 1, updated: 0 });
+    expect(first).toEqual({ inserted: 1, updated: 0, removed: 0 });
 
     const second = db.upsertExternalTasks('chaoxing', [
       {
@@ -58,7 +58,7 @@ describe('WorkingTableDatabase', () => {
         status: 'done',
       },
     ]);
-    expect(second).toEqual({ inserted: 0, updated: 1 });
+    expect(second).toEqual({ inserted: 0, updated: 1, removed: 0 });
 
     // Even if a later sync says todo, local done status should remain preserved
     const third = db.upsertExternalTasks('chaoxing', [
@@ -70,7 +70,7 @@ describe('WorkingTableDatabase', () => {
         status: 'todo',
       },
     ]);
-    expect(third).toEqual({ inserted: 0, updated: 1 });
+    expect(third).toEqual({ inserted: 0, updated: 1, removed: 0 });
 
     const tasks = db.listTasks();
     expect(tasks).toHaveLength(1);
@@ -193,5 +193,111 @@ describe('WorkingTableDatabase', () => {
 
     db.close();
     db2.close();
+  });
+
+  it('bulk deletes completed tasks without resurrecting them on re-sync, removes expired tasks, and preserves real course names', async () => {
+    const db = await WorkingTableDatabase.open();
+
+    // Seed manual done + manual todo + chaoxing done + chaoxing stale todo
+    const manualDone = db.createTask({ title: '手动已完成', courseName: '自习' });
+    db.toggleTaskStatus(manualDone.id);
+    db.createTask({ title: '手动待办', courseName: '自习' });
+
+    db.upsertExternalTasks('chaoxing', [
+      {
+        externalId: 'cx-done-1',
+        title: '实验1 常用电子仪器的使用',
+        courseName: '模拟电子技术实验',
+        dueAt: null,
+        status: 'done',
+      },
+      {
+        externalId: 'cx-exp-2',
+        title: '实验2 二极管极性的判别及直流稳压电源电路(副本)',
+        courseName: '模拟电子技术实验',
+        dueAt: null,
+        status: 'todo',
+      },
+      {
+        externalId: 'cx-active-8',
+        title: '实验8 负反馈放大电路',
+        courseName: '模拟电子技术实验',
+        dueAt: '2026-12-27T23:59:00.000Z',
+        status: 'todo',
+      },
+    ]);
+
+    // 1. One-click delete all completed tasks (1 manual done + 1 chaoxing done)
+    const deleted = db.deleteCompletedTasks();
+    expect(deleted).toEqual({ deletedCount: 2 });
+    const afterBulkDelete = db.listTasks().map((t) => t.title);
+    expect(afterBulkDelete).toHaveLength(3);
+    expect(afterBulkDelete).toEqual(
+      expect.arrayContaining([
+        '实验8 负反馈放大电路',
+        '实验2 二极管极性的判别及直流稳压电源电路(副本)',
+        '手动待办',
+      ])
+    );
+
+    // 2. Re-sync:
+    // - cx-done-1 (still done) MUST NOT resurrect
+    // - cx-exp-2 (expired: true) MUST be removed from tasks
+    // - cx-exp-new (new expired: true) MUST NOT be inserted
+    // - cx-active-8 with generic courseName '作业列表' MUST keep '模拟电子技术实验'
+    const resync = db.upsertExternalTasks('chaoxing', [
+      {
+        externalId: 'cx-done-1',
+        title: '实验1 常用电子仪器的使用',
+        courseName: '模拟电子技术实验',
+        dueAt: null,
+        status: 'done',
+      },
+      {
+        externalId: 'cx-exp-2',
+        title: '实验2 二极管极性的判别及直流稳压电源电路(副本)',
+        courseName: '作业列表',
+        dueAt: null,
+        status: 'todo',
+        expired: true,
+      },
+      {
+        externalId: 'cx-exp-new',
+        title: '历史已过期作业',
+        courseName: '模拟电子技术实验',
+        dueAt: null,
+        status: 'todo',
+        expired: true,
+      },
+      {
+        externalId: 'cx-active-8',
+        title: '实验8 负反馈放大电路',
+        courseName: '作业列表',
+        dueAt: '2026-12-27T23:59:00.000Z',
+        status: 'todo',
+      },
+    ]);
+    expect(resync).toEqual({ inserted: 0, updated: 1, removed: 1 });
+
+    const remaining = db.listTasks();
+    expect(remaining).toHaveLength(2);
+    const active8 = remaining.find((t) => t.externalId === 'cx-active-8');
+    expect(active8?.courseName).toBe('模拟电子技术实验');
+    expect(remaining.find((t) => t.externalId === 'cx-exp-2')).toBeUndefined();
+    expect(remaining.find((t) => t.externalId === 'cx-done-1')).toBeUndefined();
+
+    // 3. If a dismissed completed task is reopened as todo by teacher, it can return
+    const reopened = db.upsertExternalTasks('chaoxing', [
+      {
+        externalId: 'cx-done-1',
+        title: '实验1 常用电子仪器的使用（重做）',
+        courseName: '模拟电子技术实验',
+        dueAt: '2026-12-30T23:59:00.000Z',
+        status: 'todo',
+      },
+    ]);
+    expect(reopened).toEqual({ inserted: 1, updated: 0, removed: 0 });
+
+    db.close();
   });
 });

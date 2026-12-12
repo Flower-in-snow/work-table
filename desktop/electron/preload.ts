@@ -1,16 +1,28 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type {
-  BilibiliCourse,
-  BilibiliCourseInput,
-  BilibiliEpisode,
-  CreateTaskInput,
-  ParsedBilibiliPreview,
-  Subtask,
-  SyncLogEntry,
-  SyncServerState,
-  SyncSettings,
-  Task,
-  UpdateTaskInput,
+import {
+  SPLASH_IPC,
+  type BilibiliCourse,
+  type BilibiliCourseInput,
+  type BilibiliEpisode,
+  type ChaoxingAccountStatus,
+  type ChaoxingCourseSummary,
+  type ChaoxingDesktopSyncProgress,
+  type ChaoxingDesktopSyncResult,
+  type ChaoxingFetchCoursesResult,
+  type ChaoxingLoginTestInput,
+  type ChaoxingLoginTestResult,
+  type CreateTaskInput,
+  type ParsedBilibiliPreview,
+  type SaveChaoxingAccountInput,
+  type SplashAnchors,
+  type SplashConfigState,
+  type SplashLaunchState,
+  type Subtask,
+  type SyncLogEntry,
+  type SyncServerState,
+  type SyncSettings,
+  type Task,
+  type UpdateTaskInput,
 } from '@workingtable/shared';
 
 export interface WorkingTableBridge {
@@ -26,6 +38,7 @@ export interface WorkingTableBridge {
   updateTask: (id: string, patch: UpdateTaskInput) => Promise<Task | null>;
   toggleTaskStatus: (id: string) => Promise<Task | null>;
   deleteTask: (id: string) => Promise<boolean>;
+  deleteCompletedTasks: () => Promise<{ deletedCount: number }>;
   addSubtask: (taskId: string, title: string) => Promise<Subtask>;
   toggleSubtask: (subtaskId: string) => Promise<Subtask | null>;
   deleteSubtask: (subtaskId: string) => Promise<boolean>;
@@ -46,10 +59,29 @@ export interface WorkingTableBridge {
     error?: string;
   }>;
   openExternal: (url: string) => Promise<boolean>;
+  getChaoxingStatus: () => Promise<ChaoxingAccountStatus>;
+  saveChaoxingAccount: (input: SaveChaoxingAccountInput) => Promise<ChaoxingAccountStatus>;
+  clearChaoxingCredentials: () => Promise<ChaoxingAccountStatus>;
+  testChaoxingLogin: (input?: ChaoxingLoginTestInput) => Promise<ChaoxingLoginTestResult>;
+  fetchChaoxingCourses: () => Promise<ChaoxingFetchCoursesResult>;
+  saveChaoxingSelectedCourses: (keys: string[]) => Promise<ChaoxingAccountStatus>;
+  syncChaoxingNow: (courses?: ChaoxingCourseSummary[]) => Promise<ChaoxingDesktopSyncResult>;
+  onChaoxingSyncProgress: (
+    callback: (progress: ChaoxingDesktopSyncProgress) => void
+  ) => () => void;
+  onChaoxingStatusChanged: (
+    callback: (status: ChaoxingAccountStatus) => void
+  ) => () => void;
   onSyncStateChanged: (callback: (state: SyncServerState) => void) => () => void;
   onSyncLogAdded: (callback: (entry: SyncLogEntry) => void) => () => void;
   onTasksUpdated: (callback: () => void) => () => void;
   onBilibiliUpdated: (callback: () => void) => () => void;
+  notifyRendererReady: (anchors: SplashAnchors) => void;
+  getSplashLaunchState: () => Promise<SplashLaunchState>;
+  onSplashDone: (callback: () => void) => () => void;
+  getSplashConfig: () => Promise<SplashConfigState>;
+  setSplashEnabled: (enabled: boolean) => Promise<SplashConfigState>;
+  replaySplash: (anchors: SplashAnchors) => Promise<{ started: boolean }>;
 }
 
 const api: WorkingTableBridge = {
@@ -65,6 +97,7 @@ const api: WorkingTableBridge = {
   updateTask: (id, patch) => ipcRenderer.invoke('tasks:update', id, patch),
   toggleTaskStatus: (id) => ipcRenderer.invoke('tasks:toggleStatus', id),
   deleteTask: (id) => ipcRenderer.invoke('tasks:delete', id),
+  deleteCompletedTasks: () => ipcRenderer.invoke('tasks:deleteCompleted'),
   addSubtask: (taskId, title) => ipcRenderer.invoke('subtasks:add', taskId, title),
   toggleSubtask: (subtaskId) => ipcRenderer.invoke('subtasks:toggle', subtaskId),
   deleteSubtask: (subtaskId) => ipcRenderer.invoke('subtasks:delete', subtaskId),
@@ -80,6 +113,34 @@ const api: WorkingTableBridge = {
   exportBackup: () => ipcRenderer.invoke('backup:export'),
   importBackup: () => ipcRenderer.invoke('backup:import'),
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
+  getChaoxingStatus: () => ipcRenderer.invoke('chaoxing:getStatus'),
+  saveChaoxingAccount: (input) => ipcRenderer.invoke('chaoxing:saveAccount', input),
+  clearChaoxingCredentials: () => ipcRenderer.invoke('chaoxing:clearCredentials'),
+  testChaoxingLogin: (input) => ipcRenderer.invoke('chaoxing:testLogin', input),
+  fetchChaoxingCourses: () => ipcRenderer.invoke('chaoxing:fetchCourses'),
+  saveChaoxingSelectedCourses: (keys) =>
+    ipcRenderer.invoke('chaoxing:saveSelectedCourses', keys),
+  syncChaoxingNow: (courses) => ipcRenderer.invoke('chaoxing:syncNow', courses),
+  onChaoxingSyncProgress: (callback) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      progress: ChaoxingDesktopSyncProgress
+    ) => {
+      callback(progress);
+    };
+    ipcRenderer.on('chaoxing:syncProgress', handler);
+    return () => ipcRenderer.removeListener('chaoxing:syncProgress', handler);
+  },
+  onChaoxingStatusChanged: (callback) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      status: ChaoxingAccountStatus
+    ) => {
+      callback(status);
+    };
+    ipcRenderer.on('chaoxing:statusChanged', handler);
+    return () => ipcRenderer.removeListener('chaoxing:statusChanged', handler);
+  },
   onSyncStateChanged: (callback) => {
     const handler = (_event: Electron.IpcRendererEvent, state: SyncServerState) => {
       callback(state);
@@ -108,6 +169,20 @@ const api: WorkingTableBridge = {
     ipcRenderer.on('bilibili:updated', handler);
     return () => ipcRenderer.removeListener('bilibili:updated', handler);
   },
+  notifyRendererReady: (anchors) => {
+    ipcRenderer.send(SPLASH_IPC.RENDERER_READY, anchors);
+  },
+  getSplashLaunchState: () => ipcRenderer.invoke(SPLASH_IPC.GET_LAUNCH_STATE),
+  onSplashDone: (callback) => {
+    const handler = () => {
+      callback();
+    };
+    ipcRenderer.on(SPLASH_IPC.DONE, handler);
+    return () => ipcRenderer.removeListener(SPLASH_IPC.DONE, handler);
+  },
+  getSplashConfig: () => ipcRenderer.invoke(SPLASH_IPC.GET_CONFIG),
+  setSplashEnabled: (enabled) => ipcRenderer.invoke(SPLASH_IPC.SET_ENABLED, enabled),
+  replaySplash: (anchors) => ipcRenderer.invoke(SPLASH_IPC.REPLAY, anchors),
 };
 
 contextBridge.exposeInMainWorld('workingTable', api);

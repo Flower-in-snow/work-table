@@ -1,18 +1,28 @@
 import React, { useEffect, useState } from 'react';
 import {
+  BookOpen,
   Check,
   Copy,
   Download,
   Eye,
   EyeOff,
+  GraduationCap,
   KeyRound,
   RefreshCw,
+  RotateCcw,
   Server,
   ShieldCheck,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import type {
   AdapterId,
+  ChaoxingAccountStatus,
+  ChaoxingDesktopSyncProgress,
+  ChaoxingDesktopSyncResult,
+  ChaoxingLoginTestInput,
+  ChaoxingLoginTestResult,
+  SaveChaoxingAccountInput,
   SyncLogEntry,
   SyncServerState,
   SyncSettings,
@@ -27,11 +37,23 @@ interface SyncSettingsPageProps {
   syncState: SyncServerState | null;
   syncLogs: SyncLogEntry[];
   togglingSync: boolean;
+  splashEnabled: boolean;
+  replayingSplash: boolean;
   onToggleSync: (enabled: boolean) => void;
   onUpdatePort: (port: number) => Promise<void>;
   onRegenerateToken: () => Promise<void>;
   onUpdateAdapters: (adapters: Record<AdapterId, boolean>) => Promise<void>;
   onToggleTheme: () => void;
+  onToggleSplash: (enabled: boolean) => void;
+  onReplaySplash: () => void;
+  chaoxingStatus: ChaoxingAccountStatus | null;
+  chaoxingSyncing: boolean;
+  chaoxingSyncProgress: ChaoxingDesktopSyncProgress | null;
+  onSaveChaoxingAccount: (input: SaveChaoxingAccountInput) => Promise<ChaoxingAccountStatus>;
+  onClearChaoxingCredentials: () => Promise<ChaoxingAccountStatus>;
+  onTestChaoxingLogin: (input?: ChaoxingLoginTestInput) => Promise<ChaoxingLoginTestResult>;
+  onOpenChaoxingCourses: () => void;
+  onSyncChaoxingNow: () => Promise<ChaoxingDesktopSyncResult>;
   onExportBackup: () => Promise<{ saved: boolean; filePath?: string }>;
   onImportBackup: () => Promise<{
     imported: boolean;
@@ -53,11 +75,23 @@ export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({
   syncState,
   syncLogs,
   togglingSync,
+  splashEnabled,
+  replayingSplash,
   onToggleSync,
   onUpdatePort,
   onRegenerateToken,
   onUpdateAdapters,
   onToggleTheme,
+  onToggleSplash,
+  onReplaySplash,
+  chaoxingStatus,
+  chaoxingSyncing,
+  chaoxingSyncProgress,
+  onSaveChaoxingAccount,
+  onClearChaoxingCredentials,
+  onTestChaoxingLogin,
+  onOpenChaoxingCourses,
+  onSyncChaoxingNow,
   onExportBackup,
   onImportBackup,
 }) => {
@@ -67,6 +101,16 @@ export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({
   const [showToken, setShowToken] = useState(false);
   const [copied, setCopied] = useState(false);
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
+
+  const [cxPhone, setCxPhone] = useState('');
+  const [cxPassword, setCxPassword] = useState('');
+  const [showCxPassword, setShowCxPassword] = useState(false);
+  const [cxBusy, setCxBusy] = useState(false);
+  const [cxNotice, setCxNotice] = useState<{
+    tone: 'success' | 'error' | 'info';
+    text: string;
+    allowSaveAnyway?: boolean;
+  } | null>(null);
 
   useEffect(() => {
     if (syncState?.port) {
@@ -118,6 +162,148 @@ export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({
     }
   };
 
+  const handleSaveAndVerifyChaoxing = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedPhone = cxPhone.trim();
+    const hasSaved = Boolean(chaoxingStatus?.hasCredentials);
+
+    if (!hasSaved && (!trimmedPhone || !cxPassword)) {
+      setCxNotice({ tone: 'error', text: '首次配置请输入完整的学习通手机号与登录密码。' });
+      return;
+    }
+
+    setCxBusy(true);
+    setCxNotice(null);
+    try {
+      const testRes = await onTestChaoxingLogin({
+        phone: trimmedPhone || undefined,
+        password: cxPassword || undefined,
+      });
+      if (!testRes.ok) {
+        setCxNotice({
+          tone: 'error',
+          text: testRes.message,
+          allowSaveAnyway: Boolean(testRes.needsCaptcha && (trimmedPhone || hasSaved) && (cxPassword || hasSaved)),
+        });
+        return;
+      }
+
+      if (trimmedPhone || cxPassword) {
+        await onSaveChaoxingAccount({
+          phone: trimmedPhone || undefined,
+          password: cxPassword || undefined,
+        });
+        setCxPhone('');
+        setCxPassword('');
+        setCxNotice({
+          tone: 'success',
+          text: '学习通账号验证通过，已通过系统级安全加密保存。',
+        });
+      } else {
+        setCxNotice({
+          tone: 'success',
+          text: testRes.message,
+        });
+      }
+    } catch (err) {
+      setCxNotice({
+        tone: 'error',
+        text: err instanceof Error ? err.message : '保存学习通凭据失败',
+      });
+    } finally {
+      setCxBusy(false);
+    }
+  };
+
+  const handleSaveChaoxingWithoutVerify = async () => {
+    setCxBusy(true);
+    setCxNotice(null);
+    try {
+      await onSaveChaoxingAccount({
+        phone: cxPhone.trim() || undefined,
+        password: cxPassword || undefined,
+      });
+      setCxPhone('');
+      setCxPassword('');
+      setCxNotice({
+        tone: 'info',
+        text: '已加密保存凭据（因触发验证码跳过本次在线验证，后续浏览器或桌面端可直接使用）。',
+      });
+    } catch (err) {
+      setCxNotice({
+        tone: 'error',
+        text: err instanceof Error ? err.message : '保存凭据失败',
+      });
+    } finally {
+      setCxBusy(false);
+    }
+  };
+
+  const handleTestSavedChaoxing = async () => {
+    setCxBusy(true);
+    setCxNotice(null);
+    try {
+      const res = await onTestChaoxingLogin();
+      setCxNotice({
+        tone: res.ok ? 'success' : 'error',
+        text: res.message,
+      });
+    } catch (err) {
+      setCxNotice({
+        tone: 'error',
+        text: err instanceof Error ? err.message : '测试登录失败',
+      });
+    } finally {
+      setCxBusy(false);
+    }
+  };
+
+  const handleClearChaoxing = async () => {
+    if (!window.confirm('确认清除本地已加密保存的学习通账号密码吗？')) return;
+    setCxBusy(true);
+    setCxNotice(null);
+    try {
+      await onClearChaoxingCredentials();
+      setCxPhone('');
+      setCxPassword('');
+      setCxNotice({ tone: 'info', text: '已清除学习通本地加密凭据。' });
+    } catch (err) {
+      setCxNotice({
+        tone: 'error',
+        text: err instanceof Error ? err.message : '清除凭据失败',
+      });
+    } finally {
+      setCxBusy(false);
+    }
+  };
+
+  const handleToggleChaoxingFlag = async (
+    key: 'autoLoginEnabled' | 'autoSyncOnLaunch',
+    value: boolean
+  ) => {
+    try {
+      await onSaveChaoxingAccount({ [key]: value });
+    } catch (err) {
+      setCxNotice({
+        tone: 'error',
+        text: err instanceof Error ? err.message : '更新设置失败',
+      });
+    }
+  };
+
+  const handleDesktopSyncClick = async () => {
+    setCxNotice(null);
+    const res = await onSyncChaoxingNow();
+    if (res.needsCourseSelection) {
+      onOpenChaoxingCourses();
+      return;
+    }
+    setCxNotice({
+      tone: res.ok ? 'success' : 'error',
+      text: res.message,
+    });
+  };
+
   const token = syncState?.token ?? settings?.syncServerToken ?? '';
 
   return (
@@ -129,7 +315,9 @@ export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({
         illustration={<SyncIllustration className="w-full h-full" />}
       />
 
-      <Reveal delay={0.06} className="shrink-0 grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden wt-scroll pr-1 -mr-1">
+        <div className="flex flex-col gap-4 pb-2">
+          <Reveal delay={0.06} className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Local Sync Server Switch & Config */}
         <div className="bento-card p-5 space-y-4">
           <div className="flex items-start justify-between gap-4">
@@ -302,21 +490,274 @@ export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({
         </div>
       </Reveal>
 
-      {/* Sync Logs (independently scrollable) */}
-      <Reveal delay={0.14} className="bento-card p-5 flex-1 min-h-0 flex flex-col gap-3">
-        <div className="shrink-0 flex items-center justify-between">
-          <h2 className="wt-title text-[17px]">同步活动日志</h2>
-          <span className="text-xs text-[var(--text-muted)] tabular-nums">
-            共 {syncLogs.length} 条记录
-          </span>
-        </div>
+          {/* Chaoxing Auto-Login & Desktop Direct Sync */}
+          <Reveal delay={0.1} className="bento-card p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div
+                  className={`p-2.5 rounded-2xl ${
+                    chaoxingStatus?.hasCredentials
+                      ? 'bg-clay-50 text-clay-600 dark:bg-clay-500/15 dark:text-clay-300'
+                      : 'bg-[var(--bg-muted)] text-[var(--text-muted)]'
+                  }`}
+                >
+                  <GraduationCap className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="wt-title text-[17px]">学习通账号与自动登录</h2>
+                    {chaoxingStatus?.hasCredentials ? (
+                      <span className="wt-chip bg-sage-100 text-sage-700 dark:bg-sage-500/20 dark:text-sage-300 tabular-nums">
+                        已加密保存 · {chaoxingStatus.maskedPhone}
+                      </span>
+                    ) : (
+                      <span className="wt-chip bg-[var(--bg-muted)] text-[var(--text-secondary)]">
+                        未配置账号
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)] mt-1">
+                    账号密码仅通过 Windows 系统级安全加密（DPAPI）保存在桌面端，绝不写入浏览器扩展，也不会导出到 JSON 备份。
+                  </p>
+                </div>
+              </div>
 
-        {syncLogs.length === 0 ? (
-          <div className="flex-1 flex items-center justify-center text-center text-xs text-[var(--text-muted)]">
-            暂无同步日志。启动本地同步服务后，使用 Chrome/Edge 扩展点击「发送测试同步」即可验证通信。
-          </div>
-        ) : (
-          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden wt-scroll pr-1 divide-y divide-[var(--border-subtle)]">
+              {chaoxingStatus?.hasCredentials && (
+                <button
+                  type="button"
+                  onClick={() => void handleClearChaoxing()}
+                  disabled={cxBusy || chaoxingSyncing}
+                  className="wt-btn-secondary wt-btn-sm hover:!text-brick-600"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> 清除凭据
+                </button>
+              )}
+            </div>
+
+            {chaoxingStatus && !chaoxingStatus.safeStorageAvailable && (
+              <div className="text-xs text-brick-600 dark:text-brick-300 bg-brick-50 dark:bg-brick-500/10 px-3.5 py-2.5 rounded-xl">
+                当前运行环境未启用系统级安全存储（safeStorage），已禁用凭据保存功能。
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 pt-1">
+              {/* Credentials form */}
+              <form
+                onSubmit={(e) => void handleSaveAndVerifyChaoxing(e)}
+                className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] space-y-3"
+              >
+                <div className="text-xs font-medium text-[var(--text-secondary)]">
+                  学习通手机号与登录密码
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] text-[var(--text-muted)] mb-1">
+                      手机号
+                    </label>
+                    <input
+                      type="text"
+                      value={cxPhone}
+                      onChange={(e) => setCxPhone(e.target.value)}
+                      autoComplete="off"
+                      placeholder={
+                        chaoxingStatus?.maskedPhone
+                          ? `${chaoxingStatus.maskedPhone}（留空不变）`
+                          : '输入学习通绑定手机号'
+                      }
+                      className="wt-input !py-1.5"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-[var(--text-muted)] mb-1">
+                      登录密码
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showCxPassword ? 'text' : 'password'}
+                        value={cxPassword}
+                        onChange={(e) => setCxPassword(e.target.value)}
+                        autoComplete="new-password"
+                        placeholder={
+                          chaoxingStatus?.hasCredentials
+                            ? '已加密保存（留空不变）'
+                            : '在学习通 App 中设置的密码'
+                        }
+                        className="wt-input !py-1.5 pr-8"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowCxPassword((v) => !v)}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        title={showCxPassword ? '隐藏密码' : '显示密码'}
+                      >
+                        {showCxPassword ? (
+                          <EyeOff className="w-3.5 h-3.5" />
+                        ) : (
+                          <Eye className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <button
+                    type="submit"
+                    disabled={
+                      cxBusy ||
+                      chaoxingSyncing ||
+                      (chaoxingStatus ? !chaoxingStatus.safeStorageAvailable : false)
+                    }
+                    className="wt-btn-primary wt-btn-sm"
+                  >
+                    {cxBusy
+                      ? '验证中...'
+                      : chaoxingStatus?.hasCredentials && !cxPhone.trim() && !cxPassword
+                        ? '重新验证已存账号'
+                        : '保存并验证登录'}
+                  </button>
+
+                  {chaoxingStatus?.hasCredentials && (cxPhone.trim() || cxPassword) && (
+                    <button
+                      type="button"
+                      onClick={() => void handleTestSavedChaoxing()}
+                      disabled={cxBusy || chaoxingSyncing}
+                      className="wt-btn-secondary wt-btn-sm"
+                    >
+                      测试已存账号
+                    </button>
+                  )}
+
+                  {cxNotice?.allowSaveAnyway && (
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveChaoxingWithoutVerify()}
+                      disabled={cxBusy}
+                      className="wt-btn-secondary wt-btn-sm"
+                    >
+                      跳过验证直接保存
+                    </button>
+                  )}
+                </div>
+
+                {cxNotice && (
+                  <div
+                    className={`text-xs px-3 py-2 rounded-xl ${
+                      cxNotice.tone === 'success'
+                        ? 'bg-sage-50 text-sage-700 dark:bg-sage-500/15 dark:text-sage-300'
+                        : cxNotice.tone === 'error'
+                          ? 'bg-brick-50 text-brick-600 dark:bg-brick-500/10 dark:text-brick-300'
+                          : 'bg-[var(--bg-muted)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {cxNotice.text}
+                  </div>
+                )}
+              </form>
+
+              {/* Automation toggles & desktop course management */}
+              <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] flex flex-col justify-between gap-3">
+                <div className="divide-y divide-[var(--border-subtle)]">
+                  <div className="pb-2.5 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-medium text-[var(--text-primary)]">
+                        浏览器自动登录与 Cookie 持久化
+                      </div>
+                      <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                        重启浏览器保留登录态；过期落到登录页时自动静默续登并直达原作业页。
+                      </p>
+                    </div>
+                    <ToggleSwitch
+                      checked={Boolean(chaoxingStatus?.autoLoginEnabled)}
+                      disabled={!chaoxingStatus}
+                      label="开启浏览器学习通自动登录"
+                      onChange={(next) => void handleToggleChaoxingFlag('autoLoginEnabled', next)}
+                    />
+                  </div>
+
+                  <div className="py-2.5 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-medium text-[var(--text-primary)]">
+                        启动应用时自动同步一次作业
+                      </div>
+                      <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                        仅在冷启动桌面端后静默拉取一次已选课程，不做后台定时轮询。
+                      </p>
+                    </div>
+                    <ToggleSwitch
+                      checked={Boolean(chaoxingStatus?.autoSyncOnLaunch)}
+                      disabled={!chaoxingStatus}
+                      label="启动应用时自动同步学习通作业"
+                      onChange={(next) => void handleToggleChaoxingFlag('autoSyncOnLaunch', next)}
+                    />
+                  </div>
+
+                  <div className="pt-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-medium text-[var(--text-primary)]">
+                        桌面端一键同步课程
+                      </div>
+                      <p className="text-xs text-[var(--text-muted)] mt-0.5 tabular-nums">
+                        已勾选 {chaoxingStatus?.selectedCourseKeys.length ?? 0} 门课程
+                        {chaoxingStatus?.lastDesktopSyncAt
+                          ? ` · 上次同步 ${new Date(
+                              chaoxingStatus.lastDesktopSyncAt
+                            ).toLocaleString('zh-CN', {
+                              month: '2-digit',
+                              day: '2-digit',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}`
+                          : ''}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={onOpenChaoxingCourses}
+                        disabled={!chaoxingStatus?.hasCredentials || chaoxingSyncing}
+                        className="wt-btn-secondary wt-btn-sm"
+                      >
+                        <BookOpen className="w-3.5 h-3.5" /> 管理课程
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDesktopSyncClick()}
+                        disabled={!chaoxingStatus?.hasCredentials || chaoxingSyncing}
+                        className="wt-btn-primary wt-btn-sm"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${chaoxingSyncing ? 'animate-spin' : ''}`}
+                        />
+                        {chaoxingSyncing
+                          ? chaoxingSyncProgress && chaoxingSyncProgress.total > 0
+                            ? `${chaoxingSyncProgress.current}/${chaoxingSyncProgress.total}`
+                            : '同步中...'
+                          : '立即同步'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </Reveal>
+
+          {/* Sync Logs (independently scrollable) */}
+          <Reveal delay={0.14} className="bento-card p-5 flex flex-col gap-3">
+            <div className="shrink-0 flex items-center justify-between">
+              <h2 className="wt-title text-[17px]">同步活动日志</h2>
+              <span className="text-xs text-[var(--text-muted)] tabular-nums">
+                共 {syncLogs.length} 条记录
+              </span>
+            </div>
+
+            {syncLogs.length === 0 ? (
+              <div className="min-h-[120px] flex items-center justify-center text-center text-xs text-[var(--text-muted)]">
+                暂无同步日志。启动本地同步服务后，使用 Chrome/Edge 扩展点击「发送测试同步」即可验证通信。
+              </div>
+            ) : (
+              <div className="max-h-72 overflow-y-auto overflow-x-hidden wt-scroll pr-1 divide-y divide-[var(--border-subtle)]">
             {syncLogs.map((log) => (
               <div
                 key={log.id}
@@ -338,49 +779,77 @@ export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({
         )}
       </Reveal>
 
-      {/* Appearance & Backup */}
-      <Reveal
-        delay={0.22}
-        className="bento-card px-5 py-4 shrink-0 flex flex-wrap items-center justify-between gap-3"
-      >
-        <div className="space-y-1">
-          <h2 className="wt-title text-[17px]">通用与本地备份</h2>
-          <p className="text-xs text-[var(--text-muted)]">
-            全局呼出快捷键：
-            <code className="font-mono px-1.5 py-0.5 rounded-md bg-[var(--bg-muted)] text-[var(--text-secondary)]">
-              {settings?.globalShortcut ?? 'CommandOrControl+Shift+W'}
-            </code>
-            （关闭窗口自动缩入系统托盘）
-          </p>
-          {backupNotice && (
-            <p className="text-xs text-sage-600 dark:text-sage-400">{backupNotice}</p>
-          )}
+          {/* Appearance & Backup */}
+          <Reveal
+            delay={0.22}
+            className="bento-card px-5 py-4 space-y-3"
+          >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1">
+            <h2 className="wt-title text-[17px]">通用与本地备份</h2>
+            <p className="text-xs text-[var(--text-muted)]">
+              全局呼出快捷键：
+              <code className="font-mono px-1.5 py-0.5 rounded-md bg-[var(--bg-muted)] text-[var(--text-secondary)]">
+                {settings?.globalShortcut ?? 'CommandOrControl+Shift+W'}
+              </code>
+              （关闭窗口自动缩入系统托盘）
+            </p>
+            {backupNotice && (
+              <p className="text-xs text-sage-600 dark:text-sage-400">{backupNotice}</p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              className="wt-btn-secondary"
+            >
+              切换{settings?.theme === 'dark' ? '浅色' : '深色'}主题
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleImport()}
+              className="wt-btn-secondary"
+            >
+              <Upload className="w-3.5 h-3.5" /> 导入 JSON 备份
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleExport()}
+              className="wt-btn-dark"
+            >
+              <Download className="w-3.5 h-3.5" /> 导出 JSON 备份
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            className="wt-btn-secondary"
-          >
-            切换{settings?.theme === 'dark' ? '浅色' : '深色'}主题
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleImport()}
-            className="wt-btn-secondary"
-          >
-            <Upload className="w-3.5 h-3.5" /> 导入 JSON 备份
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleExport()}
-            className="wt-btn-dark"
-          >
-            <Download className="w-3.5 h-3.5" /> 导出 JSON 备份
-          </button>
+        <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[13px] font-medium text-[var(--text-primary)]">启动动画</div>
+            <p className="text-xs text-[var(--text-muted)] mt-0.5">
+              冷启动时播放品牌开场动画
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onReplaySplash}
+              disabled={replayingSplash}
+              className="wt-btn-secondary wt-btn-sm"
+            >
+              <RotateCcw className="w-3 h-3" /> 重播
+            </button>
+            <ToggleSwitch
+              checked={splashEnabled}
+              label="冷启动时播放品牌开场动画"
+              onChange={onToggleSplash}
+            />
+          </div>
         </div>
-      </Reveal>
+          </Reveal>
+        </div>
+      </div>
     </div>
   );
 };

@@ -14,6 +14,14 @@ import {
   parseChaoxingWorkListHtml,
 } from '../adapters/chaoxing/parser.js';
 import {
+  completeChaoxingAutoLogin,
+  installChaoxingCookiePersistenceListeners,
+  prepareChaoxingAutoLogin,
+  recordChaoxingLogout,
+  type ChaoxingAutoLoginCompleteInput,
+  type ChaoxingAutoLoginPrepareInput,
+} from './chaoxingAuth.js';
+import {
   checkHealth,
   fetchBilibiliWhitelist,
   getSelectedChaoxingCourses,
@@ -45,7 +53,10 @@ export type BackgroundMessage =
     }
   | { type: 'GET_BILIBILI_WHITELIST' }
   | { type: 'REPORT_BILIBILI_PROGRESS'; payload: BilibiliProgressPayload }
-  | { type: 'IMPORT_BILIBILI_URL'; url: string; preferCollection?: boolean };
+  | { type: 'IMPORT_BILIBILI_URL'; url: string; preferCollection?: boolean }
+  | { type: 'CHAOXING_RECORD_LOGOUT' }
+  | ({ type: 'CHAOXING_AUTO_LOGIN_PREPARE' } & ChaoxingAutoLoginPrepareInput)
+  | ({ type: 'CHAOXING_AUTO_LOGIN_COMPLETE' } & ChaoxingAutoLoginCompleteInput);
 
 export interface ChaoxingCourseSyncResult {
   courseName: string;
@@ -54,6 +65,8 @@ export interface ChaoxingCourseSyncResult {
 }
 
 let cachedWhitelist: { bvids: string[]; fetchedAt: number } | null = null;
+
+installChaoxingCookiePersistenceListeners();
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -468,6 +481,36 @@ chrome.runtime.onMessage.addListener((msg: BackgroundMessage, _sender, sendRespo
         } catch {
           sendResponse({ ok: false });
         }
+        break;
+      }
+
+      case 'CHAOXING_RECORD_LOGOUT': {
+        await recordChaoxingLogout();
+        sendResponse({ ok: true });
+        break;
+      }
+
+      case 'CHAOXING_AUTO_LOGIN_PREPARE': {
+        const result = await prepareChaoxingAutoLogin({
+          transferKey: msg.transferKey,
+          currentUrl: msg.currentUrl,
+          referUrl: msg.referUrl,
+          fromLogoutReferrer: msg.fromLogoutReferrer,
+          force: msg.force,
+        });
+        sendResponse(result);
+        break;
+      }
+
+      case 'CHAOXING_AUTO_LOGIN_COMPLETE': {
+        const result = await completeChaoxingAutoLogin({
+          success: msg.success,
+          credentialVersion: msg.credentialVersion,
+          targetUrl: msg.targetUrl,
+          reason: msg.reason,
+          needsCaptcha: msg.needsCaptcha,
+        });
+        sendResponse({ ok: true, ...result });
         break;
       }
 

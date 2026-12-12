@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  extractChaoxingTransferKey,
   extractChaoxingWorkListCandidates,
   extractChaoxingWorkListUrl,
   extractHtmlRedirectUrl,
+  isSafeChaoxingUrl,
   isValidChaoxingWorkListHtml,
+  parseChaoxingCourseListHtml,
   parseChaoxingDeadlineText,
   parseChaoxingWorkListHtml,
 } from '../src/adapters/chaoxing/parser.js';
@@ -156,5 +159,94 @@ describe('Chaoxing pure HTML parsers', () => {
       externalId: 'chaoxing-88-1004',
       status: 'done',
     });
+  });
+
+  it('parses course list HTML, extracts transferKey, and validates safe Chaoxing URLs', () => {
+    const courseListHtml = `
+      <ul class="course-list">
+        <li class="course clearfix" courseid="201" clazzid="301" cpi="401">
+          <div class="course-info">
+            <h3 class="inlineBlock">
+              <a href="https://mooc1.chaoxing.com/visit/stucoursemiddle?courseid=201&amp;clazzid=301&amp;cpi=401">
+                <span class="course-name overHidden2" title="计算机网络">计算机网络</span>
+              </a>
+            </h3>
+            <p class="line2">张老师</p>
+            <p class="margint10">开课时间：2026-09-01 至 2027-01-15</p>
+          </div>
+        </li>
+      </ul>
+    `;
+
+    const courses = parseChaoxingCourseListHtml(courseListHtml);
+    expect(courses).toHaveLength(1);
+    expect(courses[0]).toMatchObject({
+      courseId: '201',
+      clazzId: '301',
+      cpi: '401',
+      courseName: '计算机网络',
+      teacherName: '张老师',
+    });
+    expect(courses[0].openTime).toContain('开课时间');
+
+    expect(
+      extractChaoxingTransferKey('<script>var transferKey = "CustomKey1234567";</script>')
+    ).toBe('CustomKey1234567');
+
+    expect(isSafeChaoxingUrl('https://mooc1.chaoxing.com/mooc2/work/dowork?workId=1')).toBe(true);
+    expect(isSafeChaoxingUrl('https://i.chaoxing.com')).toBe(true);
+    expect(isSafeChaoxingUrl('https://chaoxing.com.evil.example/login')).toBe(false);
+    expect(isSafeChaoxingUrl('javascript:alert(1)')).toBe(false);
+  });
+
+  it('marks unsubmitted expired Chaoxing homework as expired while keeping active undated and done items intact', () => {
+    const html = `
+      <div class="bottomList">
+        <ul>
+          <li data="https://mooc1.chaoxing.com/mooc-ans/mooc2/work/task?courseId=266&amp;workId=1">
+            <p class="overHidden2">实验2 二极管极性的判别及直流稳压电源电路(副本)</p>
+            <p class="status fl">已过期</p>
+          </li>
+          <li data="https://mooc1.chaoxing.com/mooc-ans/mooc2/work/task?courseId=266&amp;workId=2">
+            <p class="overHidden2">实验0 截止未交测试</p>
+            <p class="status fl">未交</p>
+            <div class="time">已截止</div>
+          </li>
+          <li data="https://mooc1.chaoxing.com/mooc-ans/mooc2/work/task?courseId=266&amp;workId=3">
+            <p class="overHidden2">实验3 显式过去日期未交</p>
+            <p class="status fl">未交</p>
+            <div class="time">截止时间：2026-12-01 23:59</div>
+          </li>
+          <li data="https://mooc1.chaoxing.com/mooc-ans/mooc2/work/task?courseId=266&amp;workId=4">
+            <p class="overHidden2">真正无截止时间作业</p>
+            <p class="status fl">未交</p>
+            <div class="time notOver">无截止时间</div>
+          </li>
+          <li data="https://mooc1.chaoxing.com/mooc-ans/mooc2/work/task?courseId=266&amp;workId=5">
+            <p class="overHidden2">互评作业</p>
+            <p class="status fl">待互评</p>
+            <div class="time">已截止</div>
+          </li>
+        </ul>
+      </div>
+    `;
+
+    const parsed = parseChaoxingWorkListHtml(
+      html,
+      '模拟电子技术实验',
+      '266',
+      'https://mooc1.chaoxing.com/mooc-ans/mooc2/work/list',
+      now
+    );
+
+    expect(parsed).toHaveLength(5);
+    expect(parsed[0].expired).toBe(true);
+    expect(parsed[1].expired).toBe(true);
+    expect(parsed[2].expired).toBe(true);
+    expect(parsed[3].expired).toBeUndefined();
+    expect(parsed[3].status).toBe('todo');
+    expect(parsed[3].dueAt).toBeNull();
+    expect(parsed[4].status).toBe('done');
+    expect(parsed[4].expired).toBeUndefined();
   });
 });

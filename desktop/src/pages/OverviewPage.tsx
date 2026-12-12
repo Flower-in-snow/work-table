@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { motion } from 'motion/react';
 import { Activity, ArrowRight, Play } from 'lucide-react';
 import {
-  buildBilibiliResumeUrl,
+  buildBilibiliCourseResumeUrl,
   formatCountdown,
   formatStudyDuration,
   getTaskUrgency,
@@ -353,14 +353,9 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                         <button
                           type="button"
                           onClick={() =>
-                            onOpenExternal(
-                              buildBilibiliResumeUrl(
-                                resumeEp.bvid,
-                                resumeEp.pageNumber,
-                                resumeEp.watchedSec
-                              )
-                            )
+                            onOpenExternal(buildBilibiliCourseResumeUrl(course, resumeEp))
                           }
+                          title="打开 B 站视频页（由 B 站跨平台自动续播）"
                           className="wt-btn-primary wt-btn-sm shrink-0"
                         >
                           <Play className="w-3 h-3 fill-current" /> 续播

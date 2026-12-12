@@ -1,3 +1,4 @@
+import type { BilibiliCourse, BilibiliEpisode } from '../types/bilibili.js';
 import type { Task, TaskPriority, TaskStatus, TaskUrgency } from '../types/task.js';
 
 const HOUR_MS = 3600 * 1000;
@@ -114,11 +115,25 @@ export function formatStudyDuration(totalSec: number): string {
 
 export function buildBilibiliResumeUrl(
   bvid: string,
-  pageNumber: number,
-  watchedSec = 0
+  pageNumber?: number
 ): string {
+  const base = `https://www.bilibili.com/video/${bvid}`;
+  if (pageNumber == null) {
+    return base;
+  }
   const safePage = Math.max(1, Math.floor(pageNumber));
-  const base = `https://www.bilibili.com/video/${bvid}?p=${safePage}`;
-  const sec = Math.floor(watchedSec);
-  return sec >= 5 ? `${base}&t=${sec}` : base;
+  return `${base}?p=${safePage}`;
+}
+
+export function buildBilibiliCourseResumeUrl(
+  course: Pick<BilibiliCourse, 'bvid' | 'courseType'>,
+  resumeEpisode?: Pick<BilibiliEpisode, 'bvid' | 'pageNumber'> | null
+): string {
+  if (course.courseType === 'collection' && resumeEpisode) {
+    return buildBilibiliResumeUrl(
+      resumeEpisode.bvid,
+      resumeEpisode.pageNumber > 1 ? resumeEpisode.pageNumber : undefined
+    );
+  }
+  return buildBilibiliResumeUrl(course.bvid);
 }

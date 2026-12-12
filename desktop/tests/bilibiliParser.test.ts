@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { buildBilibiliResumeUrl } from '@workingtable/shared';
+import {
+  buildBilibiliCourseResumeUrl,
+  buildBilibiliResumeUrl,
+} from '@workingtable/shared';
 import {
   extractBvidFromInput,
   parseBilibiliViewResponse,
@@ -59,15 +62,52 @@ describe('Bilibili URL & metadata parser', () => {
     ]);
   });
 
-  it('builds resume URLs with optional timestamp threshold >= 5s', () => {
-    expect(buildBilibiliResumeUrl('BV1xx411c7mD', 2, 0)).toBe(
+  it('builds resume URLs without local timestamp so Bilibili native cross-platform resume works', () => {
+    expect(buildBilibiliResumeUrl('BV1xx411c7mD')).toBe(
+      'https://www.bilibili.com/video/BV1xx411c7mD'
+    );
+    expect(buildBilibiliResumeUrl('BV1xx411c7mD', 2)).toBe(
       'https://www.bilibili.com/video/BV1xx411c7mD?p=2'
     );
-    expect(buildBilibiliResumeUrl('BV1xx411c7mD', 2, 3)).toBe(
-      'https://www.bilibili.com/video/BV1xx411c7mD?p=2'
+    expect(buildBilibiliResumeUrl('BV1xx411c7mD', 0)).toBe(
+      'https://www.bilibili.com/video/BV1xx411c7mD?p=1'
     );
-    expect(buildBilibiliResumeUrl('BV1xx411c7mD', 2, 125.8)).toBe(
-      'https://www.bilibili.com/video/BV1xx411c7mD?p=2&t=125'
-    );
+  });
+
+  it('builds course resume URLs delegating cross-platform position to Bilibili', () => {
+    expect(
+      buildBilibiliCourseResumeUrl(
+        { bvid: 'BV1multiP001', courseType: 'multi_p' },
+        { bvid: 'BV1multiP001', pageNumber: 3 }
+      )
+    ).toBe('https://www.bilibili.com/video/BV1multiP001');
+
+    expect(
+      buildBilibiliCourseResumeUrl(
+        { bvid: 'BV1single001', courseType: 'single' },
+        { bvid: 'BV1single001', pageNumber: 1 }
+      )
+    ).toBe('https://www.bilibili.com/video/BV1single001');
+
+    expect(
+      buildBilibiliCourseResumeUrl(
+        { bvid: 'BV1colRoot01', courseType: 'collection' },
+        { bvid: 'BV1ep0000002', pageNumber: 1 }
+      )
+    ).toBe('https://www.bilibili.com/video/BV1ep0000002');
+
+    expect(
+      buildBilibiliCourseResumeUrl(
+        { bvid: 'BV1colRoot01', courseType: 'collection' },
+        { bvid: 'BV1ep0000002', pageNumber: 3 }
+      )
+    ).toBe('https://www.bilibili.com/video/BV1ep0000002?p=3');
+
+    expect(
+      buildBilibiliCourseResumeUrl(
+        { bvid: 'BV1colRoot01', courseType: 'collection' },
+        null
+      )
+    ).toBe('https://www.bilibili.com/video/BV1colRoot01');
   });
 });
