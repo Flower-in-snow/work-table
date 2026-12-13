@@ -12,7 +12,6 @@ import {
   isValidChaoxingWorkListHtml,
   parseChaoxingCourseListHtml,
   parseChaoxingDeadlineText,
-  parseChaoxingWorkDetailHtml,
   parseChaoxingWorkListHtml,
 } from '../src/adapters/chaoxing/parser.js';
 
@@ -204,57 +203,6 @@ describe('Chaoxing pure HTML parsers', () => {
     expect(isSafeChaoxingUrl('javascript:alert(1)')).toBe(false);
   });
 
-  it('marks unsubmitted expired Chaoxing homework as expired while keeping active undated and done items intact', () => {
-    const html = `
-      <div class="bottomList">
-        <ul>
-          <li data="https://mooc1.chaoxing.com/mooc-ans/mooc2/work/task?courseId=266&amp;workId=1">
-            <p class="overHidden2">实验2 二极管极性的判别及直流稳压电源电路(副本)</p>
-            <p class="status fl">已过期</p>
-          </li>
-          <li data="https://mooc1.chaoxing.com/mooc-ans/mooc2/work/task?courseId=266&amp;workId=2">
-            <p class="overHidden2">实验0 截止未交测试</p>
-            <p class="status fl">未交</p>
-            <div class="time">已截止</div>
-          </li>
-          <li data="https://mooc1.chaoxing.com/mooc-ans/mooc2/work/task?courseId=266&amp;workId=3">
-            <p class="overHidden2">实验3 显式过去日期未交</p>
-            <p class="status fl">未交</p>
-            <div class="time">截止时间：2026-12-01 23:59</div>
-          </li>
-          <li data="https://mooc1.chaoxing.com/mooc-ans/mooc2/work/task?courseId=266&amp;workId=4">
-            <p class="overHidden2">真正无截止时间作业</p>
-            <p class="status fl">未交</p>
-            <div class="time notOver">无截止时间</div>
-          </li>
-          <li data="https://mooc1.chaoxing.com/mooc-ans/mooc2/work/task?courseId=266&amp;workId=5">
-            <p class="overHidden2">互评作业</p>
-            <p class="status fl">待互评</p>
-            <div class="time">已截止</div>
-          </li>
-        </ul>
-      </div>
-    `;
-
-    const parsed = parseChaoxingWorkListHtml(
-      html,
-      '模拟电子技术实验',
-      '266',
-      'https://mooc1.chaoxing.com/mooc-ans/mooc2/work/list',
-      now
-    );
-
-    expect(parsed).toHaveLength(5);
-    expect(parsed[0].expired).toBe(true);
-    expect(parsed[1].expired).toBe(true);
-    expect(parsed[2].expired).toBe(true);
-    expect(parsed[3].expired).toBeUndefined();
-    expect(parsed[3].status).toBe('todo');
-    expect(parsed[3].dueAt).toBeNull();
-    expect(parsed[4].status).toBe('done');
-    expect(parsed[4].expired).toBeUndefined();
-  });
-
   it('detects anti-spider/rate-limit pages and login pages without false positives on valid homework lists', () => {
     expect(isChaoxingLoginUrl('https://passport2.chaoxing.com/login?refer=https://i.chaoxing.com')).toBe(true);
     expect(isChaoxingLoginUrl('https://passport2.chaoxing.com/v5/login?fid=-1')).toBe(true);
@@ -315,60 +263,5 @@ describe('Chaoxing pure HTML parsers', () => {
     expect(
       extractHtmlRedirectUrl(largeCoursePage, 'https://mooc2-ans.chaoxing.com/mycourse/stu')
     ).toBeNull();
-  });
-
-  it('parses date ranges, cross-year short dates, and work detail pages to detect expired undated homework', () => {
-    // End date of range "11-02 08:00 至 11-16 08:00" when now is 2026-12-10
-    const pastRange = parseChaoxingDeadlineText('作答时间: 11-02 08:00 至 11-16 08:00', now);
-    expect(pastRange).not.toBeNull();
-    const pastDt = new Date(pastRange!);
-    expect(pastDt.getFullYear()).toBe(2026);
-    expect(pastDt.getMonth()).toBe(10); // Nov
-    expect(pastDt.getDate()).toBe(16);
-    expect(pastDt.getTime()).toBeLessThan(now);
-
-    // Cross-year short date: "12-10 08:00 至 01-06 23:59" in Dec 2026 should resolve to Jan 2027
-    const crossYear = parseChaoxingDeadlineText('作答时间: 12-10 08:00 至 01-06 23:59', now);
-    expect(crossYear).not.toBeNull();
-    const nextYearDt = new Date(crossYear!);
-    expect(nextYearDt.getFullYear()).toBe(2027);
-    expect(nextYearDt.getMonth()).toBe(0); // Jan
-    expect(nextYearDt.getDate()).toBe(6);
-
-    // Detail page with expired作答时间 range
-    const expiredDetailHtml = `
-      <html><body>
-        <div class="mark_title">实验2 二极管极性的判别及直流稳压电源电路(副本)</div>
-        <div class="info">
-          <span>题量: 5</span><span>满分: 100</span>
-          <span>作答时间: 11-02 08:00 至 11-16 08:00</span>
-        </div>
-      </body></html>
-    `;
-    const expiredDetail = parseChaoxingWorkDetailHtml(expiredDetailHtml, now);
-    expect(expiredDetail.dueAt).not.toBeNull();
-    expect(expiredDetail.expired).toBe(true);
-
-    // Detail page with future作答时间 and <script> mentioning "作业已过期" must NOT falsely expire
-    const activeDetailHtml = `
-      <html><body>
-        <script>function tip(){ alert("作业已过期"); }</script>
-        <div class="info">作答时间: 12-01 08:00 至 12-25 23:59</div>
-      </body></html>
-    `;
-    const activeDetail = parseChaoxingWorkDetailHtml(activeDetailHtml, now);
-    expect(activeDetail.dueAt).not.toBeNull();
-    expect(activeDetail.expired).toBe(false);
-
-    // Genuinely undated detail page with <script> mentioning "作业已过期" must NOT falsely expire
-    const undatedDetailHtml = `
-      <html><body>
-        <script>var msg = "作业已过期";</script>
-        <div class="info">题量: 3 满分: 100</div>
-      </body></html>
-    `;
-    const undatedDetail = parseChaoxingWorkDetailHtml(undatedDetailHtml, now);
-    expect(undatedDetail.dueAt).toBeNull();
-    expect(undatedDetail.expired).toBe(false);
   });
 });

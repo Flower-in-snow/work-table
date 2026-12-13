@@ -28,7 +28,6 @@
    - 关窗默认缩入 Windows 系统托盘，支持 `Ctrl + Shift + W` 快速呼出/隐藏。
    - 桌面端「同步与设置」与系统托盘右键菜单均可随时**开启 / 关闭**本地同步服务（`127.0.0.1:23845`，Bearer Token 鉴权），关闭后立即释放端口；各平台适配器也可独立开关。
    - 所有数据保存在本地 SQLite，支持一键**导出 / 导入 JSON 备份**。
-   - 动画与美术视觉插槽已统一保留在 [POLISH_HOOKS.md](file:///c:/Users/Administrator/Desktop/Learning/WorkingTable/POLISH_HOOKS.md)，方便后续单独补充动效与插画。
 
 ---
 
@@ -45,7 +44,7 @@
 > Windows PowerShell 默认可能禁用 `.ps1` 脚本执行策略，命令行请使用 `npm.cmd`。
 
 ### 方式一：双击一键启动（推荐日常使用）
-直接双击根目录的 [start-workingtable.bat](file:///c:/Users/Administrator/Desktop/Learning/WorkingTable/start-workingtable.bat)，即可直接启动已构建好的桌面客户端（无命令行窗口残留）。
+直接双击根目录的 [start-workingtable.bat](./start-workingtable.bat)，即可直接启动已构建好的桌面客户端（无命令行窗口残留）。
 
 ### 方式二：命令行开发 / 启动
 ```powershell
