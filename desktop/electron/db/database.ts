@@ -704,7 +704,7 @@ export class WorkingTableDatabase {
 
     for (const item of items) {
       const existingStmt = this.db.prepare(
-        'SELECT id, status, priority, course_name FROM tasks WHERE source = ? AND external_id = ?'
+        'SELECT id, status, priority, course_name, due_at, url, description FROM tasks WHERE source = ? AND external_id = ?'
       );
       existingStmt.bind([source, item.externalId]);
       let existingRow: {
@@ -712,6 +712,9 @@ export class WorkingTableDatabase {
         status: TaskStatus;
         priority: TaskPriority;
         course_name: string;
+        due_at: string | null;
+        url: string | null;
+        description: string | null;
       } | null = null;
       try {
         if (existingStmt.step()) {
@@ -720,6 +723,9 @@ export class WorkingTableDatabase {
             status: TaskStatus;
             priority: TaskPriority;
             course_name: string;
+            due_at: string | null;
+            url: string | null;
+            description: string | null;
           };
         }
       } finally {
@@ -739,12 +745,18 @@ export class WorkingTableDatabase {
           existingRow.status === 'done'
             ? 'done'
             : item.status ?? existingRow.status;
+        const nextDueAt = item.dueAt ?? existingRow.due_at ?? null;
         const nextPriority: TaskPriority =
-          item.priority ?? computePriorityFromDueAt(item.dueAt) ?? existingRow.priority;
+          item.dueAt == null
+            ? existingRow.priority
+            : item.priority ?? computePriorityFromDueAt(nextDueAt) ?? existingRow.priority;
         const nextCourseName =
           isGenericCourseName(item.courseName) && !isGenericCourseName(existingRow.course_name)
             ? existingRow.course_name
             : item.courseName;
+        const nextUrl = item.url ?? existingRow.url ?? null;
+        const nextDescription =
+          item.description !== undefined ? item.description : existingRow.description;
         this.db.run(
           `UPDATE tasks
            SET title = ?, course_name = ?, due_at = ?, priority = ?, status = ?, url = ?, description = ?, updated_at = ?
@@ -752,11 +764,11 @@ export class WorkingTableDatabase {
           [
             item.title,
             nextCourseName,
-            item.dueAt,
+            nextDueAt,
             nextPriority,
             nextStatus,
-            item.url ?? null,
-            item.description ?? null,
+            nextUrl,
+            nextDescription,
             now,
             existingRow.id,
           ]
